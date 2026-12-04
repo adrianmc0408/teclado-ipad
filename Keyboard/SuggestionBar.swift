@@ -6,6 +6,8 @@ final class SuggestionBar: UIView {
     var onPick: ((Suggestion) -> Void)?
     var onPaste: (() -> Void)?
     var onEmoji: (() -> Void)?
+    /// Mantener pulsado el botón de emojis (de momento, ver qué sabe el teclado del campo).
+    var onEmojiLongPress: (() -> Void)?
     /// Mantener pulsada una sugerencia (para olvidar una palabra aprendida).
     var onLongPress: ((Suggestion) -> Void)?
 
@@ -49,6 +51,9 @@ final class SuggestionBar: UIView {
         addSubview(pasteButton)
         emojiButton.setImage(UIImage(systemName: "face.smiling", withConfiguration: cfg), for: .normal)
         emojiButton.addTarget(self, action: #selector(emojiTapped), for: .touchUpInside)
+        let elp = UILongPressGestureRecognizer(target: self, action: #selector(emojiLongPress(_:)))
+        elp.minimumPressDuration = 0.6
+        emojiButton.addGestureRecognizer(elp)
         addSubview(emojiButton)
         apply()
     }
@@ -122,6 +127,10 @@ final class SuggestionBar: UIView {
     @objc private func pasteTapped() { onPaste?() }
 
     @objc private func emojiTapped() { onEmoji?() }
+
+    @objc private func emojiLongPress(_ g: UILongPressGestureRecognizer) {
+        if g.state == .began { onEmojiLongPress?() }
+    }
 
     @objc private func longPress(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, let b = g.view, b.tag < items.count else { return }

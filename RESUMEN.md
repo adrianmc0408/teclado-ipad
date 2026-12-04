@@ -223,6 +223,13 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 ## Ideas pendientes
 
 - Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
+- **Emojis según el sitio, como Apple** (en Mail no sugiere, en WhatsApp sí). Un teclado de terceros no puede saber
+  la app (`_hostBundleID` ya no va desde iOS 18). Desde iPadOS 18.4 las apps de correo y mensajes pueden dar
+  `conversationContext` (`UIMailConversationContext` / `UIMessageConversationContext`, con `threadIdentifier` y los
+  mensajes) para las respuestas inteligentes; falta ver si llega a nuestro teclado. Prueba: mantener pulsado el botón
+  de emojis enseña qué sabe del campo (`showFieldInfo`, se copia con acceso completo). Si llega: sin palabras clave
+  en correos; si no, aprender por tipo de campo. Luego: palabras clave en inglés (CLDR `en.xml`) e IA con emojis en
+  inglés (tuits en inglés).
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
   más idiomas.

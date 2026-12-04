@@ -73,6 +73,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onPick = { [weak self] s in self?.pick(s) }
         bar.onPaste = { [weak self] in self?.paste() }
         bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
+        bar.onEmojiLongPress = { [weak self] in self?.showFieldInfo() }
         bar.onLongPress = { [weak self] s in self?.offerForget(s) }
         // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
         DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀") }
@@ -701,6 +702,64 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         barMessageToken += 1
         let tok = barMessageToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self = self, self.barMessageToken == tok else { return }
+            self.refreshSuggestions()
+        }
+    }
+
+    // MARK: qué sabe el teclado del campo (prueba)
+
+    /// La conversación en la que escribes, si la app la da (iPadOS 18.4+: Mail y Mensajes la
+    /// dan al teclado de Apple para las respuestas inteligentes; no está claro si llega a
+    /// teclados de terceros): «correo 5 msj hilo ab12cd», «chat ...» o «nada».
+    private func conversationInfo() -> String {
+        #if compiler(>=6.1)
+        if #available(iOS 18.4, *) {
+            guard let c = proxy.conversationContext ?? nil else { return "nada" }
+            let cls = String(describing: type(of: c))
+            let kind = cls.contains("Mail") ? "correo" : cls.contains("Message") ? "chat" : cls
+            return "\(kind) \(c.entries.count) msj hilo \(c.threadIdentifier.prefix(6))"
+        }
+        return "nada (iPadOS < 18.4)"
+        #else
+        return "? (compilado sin SDK 18.4)"
+        #endif
+    }
+
+    /// Mantener pulsado el botón de emojis: qué sabe el teclado del campo donde escribes
+    /// (conversación, tipo de teclado, tecla de intro...). Para ver en qué se diferencian
+    /// Mail y WhatsApp y decidir cuándo sugerir emojis. Con acceso completo se copia todo.
+    private func showFieldInfo() {
+        func name(_ names: [String], _ i: Int) -> String { i >= 0 && i < names.count ? names[i] : "\(i)" }
+        let conv = conversationInfo()
+        let kb = name(["normal", "ascii", "num+punt", "url", "numérico", "teléfono", "nombre+tel", "email",
+                       "decimal", "twitter", "búsqueda", "ascii-num"], (proxy.keyboardType ?? .default).rawValue)
+        let ret = name(["intro", "ir", "google", "unirse", "siguiente", "ruta", "buscar", "enviar", "yahoo",
+                        "ok", "emergencia", "continuar"], (proxy.returnKeyType ?? .default).rawValue)
+        let content = (proxy.textContentType ?? nil)?.rawValue ?? "-"
+        let caps = name(["no", "palabras", "frases", "todo"], (proxy.autocapitalizationType ?? .sentences).rawValue)
+        let corr = name(["auto", "no", "sí"], (proxy.autocorrectionType ?? .default).rawValue)
+        let spell = name(["auto", "no", "sí"], (proxy.spellCheckingType ?? .default).rawValue)
+        let quotes = name(["auto", "no", "sí"], (proxy.smartQuotesType ?? .default).rawValue)
+        let autoRet = (proxy.enablesReturnKeyAutomatically ?? false) ? "sí" : "no"
+        let before = proxy.documentContextBeforeInput ?? ""
+        let doc = proxy.documentIdentifier.uuidString.prefix(4)
+        let lines = [
+            "Conversación: \(conv)",
+            "Teclado: \(kb) · Intro: \(ret) · Contenido: \(content)",
+            "Mayús: \(caps) · Corrección: \(corr) · Ortografía: \(spell) · Comillas: \(quotes)",
+            "Intro solo con texto: \(autoRet) · Texto antes: \(before.count) letras, \(before.contains("\n") ? "varias líneas" : "una línea") · Doc: \(doc)",
+            "iPadOS \(UIDevice.current.systemVersion)",
+        ]
+        if hasFullAccess { UIPasteboard.general.string = lines.joined(separator: "\n") }
+        bar.set([
+            Suggestion(title: "Conv: \(conv)", text: "", dismiss: true),
+            Suggestion(title: "\(kb) · \(ret) · \(content)", text: "", dismiss: true),
+            Suggestion(title: hasFullAccess ? "Copiado ✓ (pégalo)" : "Doc \(doc) · \(caps) · \(corr)", text: "", dismiss: true),
+        ])
+        barMessageToken += 1
+        let tok = barMessageToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self = self, self.barMessageToken == tok else { return }
             self.refreshSuggestions()
         }
