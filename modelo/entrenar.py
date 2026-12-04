@@ -168,6 +168,7 @@ def main():
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--seguir", action="store_true", help="continuar desde checkpoint.pt")
     ap.add_argument("--corpus", default="", help="tildes: solo frases con tildes (filtrar_tildes.py)")
+    ap.add_argument("--val", default="", help="fichero de validación (por defecto el del corpus)")
     ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
     if args.lr is None:
@@ -186,6 +187,8 @@ def main():
         train, val = load_train(f"tokens_{args.corpus}"), load(f"tokens_val_{args.corpus}.bin")
     else:
         train, val = load_train(), load("tokens_val.bin")
+    if args.val:
+        val = load(args.val)
     vocab = sum(1 for _ in open(os.path.join(DATOS, VOCAB), encoding="utf-8")) - 1
     cfg = {"vocab": vocab, "dim": args.dim, "layers": args.capas,
            "heads": args.cabezas, "ctx": args.ctx, "first_word_id": FIRST_WORD_ID,
@@ -204,7 +207,11 @@ def main():
                             lr=args.lr, betas=(0.9, 0.95), fused=device == "cuda")
     if args.seguir and os.path.exists(ckpt):
         st = torch.load(ckpt, map_location=device)
-        model.load_state_dict(st["model"]); opt.load_state_dict(st["opt"])
+        model.load_state_dict(st["model"])
+        if "opt" in st:
+            opt.load_state_dict(st["opt"])
+        else:
+            print("(optimizador nuevo: el checkpoint no lo trae, p. ej. tras ampliar_vocab_emojis.py)")
         print("Continuando desde checkpoint.pt")
 
     words, display, _ = read_vocab(os.path.join(DATOS, VOCAB))

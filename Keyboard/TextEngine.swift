@@ -98,7 +98,7 @@ final class TextEngine {
     func setContext(_ before: String) {
         let changed = detectLanguage(before)
         let toks = TextEngine.contextTokens(before)
-        recentTokens = Array(toks.suffix(6))
+        recentTokens = Array(toks.filter { !Tok.isEmoji($0) }.suffix(6))
         for l in langs {
             let ids = TextEngine.ids(toks, l)
             guard let m = l.lm, l.weight >= TextEngine.minLMWeight else {
@@ -133,8 +133,10 @@ final class TextEngine {
     }
 
     private static func ids(_ toks: [String], _ l: Language) -> [Int] {
-        toks.map { t -> Int in
+        toks.compactMap { t -> Int? in
             if t == "<num>" { return Tok.NUM }
+            // un emoji que el modelo no conoce se quita, como al entrenarlo
+            if Tok.isEmoji(t) { return l.lexicon.index[t] }
             return l.lexicon.index[t] ?? Tok.UNK
         }
     }
@@ -183,7 +185,7 @@ final class TextEngine {
         if let cp = l.candPrefix, pf.starts(with: cp) {
             if pf.count != cp.count { l.cands = l.cands.filter { l.lexicon.folded[$0].starts(with: pf) } }
         } else {
-            l.cands = (Tok.firstWordId..<l.lexicon.words.count).filter { l.lexicon.folded[$0].starts(with: pf) }
+            l.cands = (Tok.firstWordId..<l.lexicon.firstEmojiId).filter { l.lexicon.folded[$0].starts(with: pf) }
         }
         l.candPrefix = pf
     }
@@ -252,7 +254,7 @@ final class TextEngine {
             var top: [(Float, String)] = []
             for l in langs {
                 guard let nw = l.nextWord else { continue }
-                for i in Tok.firstWordId..<min(nw.count, l.lexicon.words.count) {
+                for i in Tok.firstWordId..<min(nw.count, l.lexicon.firstEmojiId) {
                     let p = nw[i] * l.weight
                     if top.count >= 3 && p <= top[2].0 { continue }
                     let d = l.lexicon.display[i]
@@ -951,6 +953,25 @@ final class TextEngine {
     }
 
     func save() { user.save() }
+
+    /// Probabilidad mínima para enseñar el emoji que predice el modelo (modelo/probar_emojis.py).
+    static let emojiThreshold: Float = 0.005
+
+    /// El emoji que el modelo ve más probable como siguiente «palabra» (tras un espacio),
+    /// si pasa del umbral: «qué ganas de verte» → 😍.
+    func nextEmoji() -> String? {
+        var best: (Float, String)?
+        for l in langs {
+            guard let nw = l.nextWord else { continue }
+            let end = min(nw.count, l.lexicon.words.count)
+            guard l.lexicon.firstEmojiId < end else { continue }
+            for i in l.lexicon.firstEmojiId..<end {
+                let p = nw[i] * l.weight
+                if p >= TextEngine.emojiThreshold, best == nil || p > best!.0 { best = (p, l.lexicon.display[i]) }
+            }
+        }
+        return best?.1
+    }
 
     /// Si es una palabra que ha aprendido de ti (o que pediste no corregir).
     func canForget(_ word: String) -> Bool {

@@ -10,12 +10,25 @@ import struct
 
 import numpy as np
 
-# Palabras (letras Unicode, con apóstrofo o guion interno), números o signos.
+# Emojis: un dibujo con su selector, tono de piel y uniones (👍🏽, 🤦‍♂️, ❤️‍🔥) o una bandera.
+_PICTO = "\U0001F000-\U0001FAFF☀-➿⬀-⯿⌀-⏿←-⇿⤴⤵〰〽㊗㊙"
+_MOD = "️\U0001F3FB-\U0001F3FF"
+EMOJI_PATRON = (rf"[\U0001F1E6-\U0001F1FF]{{2}}"
+                rf"|[{_PICTO}][{_MOD}]*(?:‍[{_PICTO}][{_MOD}]*)*")
+_TONOS = {chr(c) for c in range(0x1F3FB, 0x1F400)}
+
+# Palabras (letras Unicode, con apóstrofo o guion interno), números, signos o emojis.
 TOKEN_RE = re.compile(
     r"[^\W\d_]+(?:['’\-][^\W\d_]+)*"   # palabra
     r"|\d+(?:[.,:]\d+)*"                # número (12, 3,5, 10:30)
     r"|\.\.\.|…|[.,;:?!¿¡()\"«»“”]"     # signos
+    "|" + EMOJI_PATRON                  # emoji
 )
+
+
+def emoji_clave(e):
+    """Un emoji sin tono de piel ni selector de variante: «👍🏽» y «👍» son el mismo token."""
+    return "".join(c for c in e if c not in _TONOS and c != "️")
 
 # Idioma del modelo: TECLADO_IDIOMA=en entrena el inglés en datos_en/ y salida_en/
 # (el español, el de siempre, sigue en datos/ y salida/).
@@ -36,8 +49,9 @@ _PUNCT_MAP = {"…": ".", "...": ".", "«": '"', "»": '"', "“": '"', "”": '
 SENTENCE_END = {".", "?", "!"}
 
 
-def tokenize(line):
-    """Devuelve lista de (token_normalizado, token_original, es_palabra)."""
+def tokenize(line, emojis=False):
+    """Devuelve lista de (token_normalizado, token_original, es_palabra).
+    Los emojis solo salen con emojis=True (los corpus de antes se prepararon sin ellos)."""
     out = []
     for m in TOKEN_RE.finditer(line):
         t = m.group(0)
@@ -46,6 +60,10 @@ def tokenize(line):
             out.append(("<num>", t, False))
         elif c.isalpha():
             out.append((t.lower().replace("’", "'"), t, True))
+        elif t not in _PUNCT_MAP and t not in PUNCT:
+            # emoji (los que no están en el vocabulario se quitan al pasarlo a ids)
+            if emojis:
+                out.append((emoji_clave(t), t, False))
         else:
             p = _PUNCT_MAP.get(t, t)
             out.append((p, p, False))

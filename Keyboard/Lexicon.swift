@@ -9,6 +9,9 @@ final class Lexicon {
     let index: [String: Int]
     let byLength: [Int: [Int]]    // longitud (plegada) -> ids de palabras
     let byLoose: [String: [Int]]  // forma sin tildes, eñe ni apóstrofo -> ids (para poner los que faltan)
+    /// Los emojis van al final del vocabulario (desde aquí): no son palabras para sugerir,
+    /// corregir ni para las zonas; el modelo los predice como palabra siguiente.
+    let firstEmojiId: Int
     var isEmpty: Bool { words.count <= Tok.firstWordId }
 
     init(bundle: Bundle, name: String) {
@@ -38,9 +41,11 @@ final class Lexicon {
         var idx: [String: Int] = [:]
         var lens: [Int: [Int]] = [:]
         var loose: [String: [Int]] = [:]
+        let fe = (Tok.firstWordId..<w.count).first(where: { i in !(w[i].first?.isLetter ?? false) }) ?? w.count
+        firstEmojiId = fe
         for (i, word) in w.enumerated() {
             idx[word] = i
-            if i >= Tok.firstWordId {
+            if i >= Tok.firstWordId && i < fe {
                 lens[folded[i].count, default: []].append(i)
                 loose[Fold.looseKey(word), default: []].append(i)
             }

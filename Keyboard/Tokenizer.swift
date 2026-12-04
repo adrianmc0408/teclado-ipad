@@ -11,10 +11,29 @@ enum Tok {
         "…": ".", "...": ".", "«": "\"", "»": "\"", "“": "\"", "”": "\"",
     ]
 
+    /// Emojis: un dibujo con su selector, tono de piel y uniones (👍🏽, 🤦‍♂️, ❤️‍🔥) o una bandera.
+    /// Igual que EMOJI_PATRON en comun.py.
+    private static let picto = #"\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{2300}-\x{23FF}\x{2190}-\x{21FF}\x{2934}\x{2935}\x{3030}\x{303D}\x{3297}\x{3299}"#
+    private static let mods = #"\x{FE0F}\x{1F3FB}-\x{1F3FF}"#
+    private static let emojiPattern = #"[\x{1F1E6}-\x{1F1FF}]{2}|["# + picto + "][" + mods + #"]*(?:\x{200D}["# + picto + "][" + mods + "]*)*"
+
     static let regex: NSRegularExpression = {
-        let pattern = #"[^\W\d_]+(?:['’\-][^\W\d_]+)*|\d+(?:[.,:]\d+)*|\.\.\.|…|[.,;:?!¿¡()"«»“”]"#
+        let pattern = #"[^\W\d_]+(?:['’\-][^\W\d_]+)*|\d+(?:[.,:]\d+)*|\.\.\.|…|[.,;:?!¿¡()"«»“”]|"# + emojiPattern
         return try! NSRegularExpression(pattern: pattern)
     }()
+
+    /// Un emoji sin tono de piel ni selector de variante («👍🏽» y «👍» son el mismo token).
+    static func emojiKey(_ e: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in e.unicodeScalars where !(0x1F3FB...0x1F3FF).contains(u.value) && u.value != 0xFE0F { out.append(u) }
+        return String(out)
+    }
+
+    /// Un token de `tokenize` que es un emoji.
+    static func isEmoji(_ t: String) -> Bool {
+        guard let c = t.first else { return false }
+        return !c.isLetter && !c.isNumber && t != "<num>" && !punct.contains(t)
+    }
 
     /// Tokens normalizados (minúsculas, números como <num>, signos unificados).
     static func tokenize(_ text: String) -> [String] {
@@ -27,8 +46,13 @@ enum Tok {
                 out.append("<num>")
             } else if c.isLetter {
                 out.append(t.lowercased().replacingOccurrences(of: "’", with: "'"))
+            } else if let p = punctMap[t] {
+                out.append(p)
+            } else if punct.contains(t) {
+                out.append(t)
             } else {
-                out.append(punctMap[t] ?? t)
+                let k = emojiKey(t)     // un tono de piel suelto se queda en nada
+                if !k.isEmpty { out.append(k) }
             }
         }
         return out

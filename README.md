@@ -16,7 +16,8 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 - Teclas fantasma en el borde del teclado dividido (como en el de Apple).
 - Corrige letras de más, de menos o cambiadas de orden («caasa», «csa» → «casa»).
 - Emojis: todos los de Unicode con sus tonos de piel (mantén pulsado), en un panel con el botón 🙂 de
-  la barra, y sugeridos tras una palabra («gracias» → 🙏).
+  la barra, y sugeridos: los que sueles poner tú, los que el modelo predice por la frase entera («te quiero
+  mucho» → ❤️) y los de las palabras clave de Unicode («gracias» → 🙏).
 - Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti.
 - Ajustes en la app: autocorrección, mayúsculas, doble espacio, emojis, sonido y vibración.
 

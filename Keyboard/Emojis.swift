@@ -136,6 +136,11 @@ enum Emojis {
         return nil
     }
 
+    /// Solo el que sueles poner tú detrás de la palabra (va antes que lo que diga el modelo).
+    static func tuyoPara(_ palabra: String) -> String? {
+        tuyo(plegar(palabra)).map { conTono($0) }
+    }
+
     private static func plegar(_ w: String) -> String {
         w.lowercased().folding(options: .diacriticInsensitive, locale: nil)
     }

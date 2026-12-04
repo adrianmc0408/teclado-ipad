@@ -339,7 +339,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var sugs = engine.suggestions(prefix: word, correction: corr)
         // sin autocorrección la corrección se ofrece, pero el espacio no la pone
         if !autocorrectOn { for i in sugs.indices { sugs[i].highlighted = false } }
-        if Ajustes.on(Ajustes.emojis), let e = Emojis.para(word.isEmpty ? (wordBefore(dropping: 0) ?? "") : word) {
+        if Ajustes.on(Ajustes.emojis), let e = emojiSuggestion(word: word) {
             placeEmoji(e, in: &sugs)
         }
         bar.set(sugs)
@@ -635,6 +635,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         lastSpace = 0
         updateShift()
         refreshSuggestions()
+    }
+
+    /// El emoji para la barra. Escribiendo una palabra: el que va con ella. Tras un espacio:
+    /// el que sueles poner tú tras la palabra anterior, si no el que predice el modelo por la
+    /// frase entera («qué ganas de verte» → 😍) y si no el que va con la palabra anterior.
+    private func emojiSuggestion(word: String) -> String? {
+        if !word.isEmpty { return Emojis.para(word) }
+        let prev = wordBefore(dropping: 0)
+        if let p = prev, let e = Emojis.tuyoPara(p) { return e }
+        if let e = engine.nextEmoji() { return Emojis.conTono(e) }
+        return prev.flatMap { Emojis.para($0) }
     }
 
     /// Emoji en la barra en vez de la sugerencia menos probable (nunca en vez de la

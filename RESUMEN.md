@@ -157,7 +157,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   Pero «hola que tal» seguía sin tilde: en los subtítulos siempre pone «Hola, ¿qué tal?» y sin signos el modelo
   no reconocía el contexto. `preparar_movil.py` hace una copia «escrita en el móvil» (70 % sin ¿¡, 50 % sin comas,
   30 % sin punto final, con las tildes) que sustituye a `tokens_charla_sub_b.bin`, y se sigue 25 min con `--lr 2e-4`.
-  **v6 (va en la app, copia en `respaldo_v6_movil`)**, pérdida con `evaluar.py`:
+  **v6 (copia en `respaldo_v6_movil`)**, pérdida con `evaluar.py`:
 
   | modelo | diálogo sin signos | diálogo | web con tildes |
   |---|---|---|---|
@@ -169,6 +169,32 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   «hola qué tal estas» → estás ×0,7 → ×25; «amigo mio» → mío ×4 → ×104. Las reglas fijas siguen para lo que no llega.
   Medido con `probar_tildes.py` en web, v5 (×5): arregla el 82,8 % y estropea el 0,60 % (v4: 79,0 % y 0,43 %).
   Zonas con v6 (`simular_toques.py --dividido --val ...`, 2.000 palabras, palabras con alguna letra fallada, con los ajustes de `zoneTable`): en chat (`tokens_val_movil.bin`) dedo preciso (0,25) 2,8 % frente a 3,5 % con v4, dedo descuidado (0,35) 14,0 % frente a 15,7 %; en web (`tokens_val.bin`) prácticamente igual: 2,5 % frente a 2,4 % y 14,4 % frente a 13,8 %. La tabla de fuerza y núcleo sigue siendo la buena con v6.
+  **v7 con emojis (va en la app, copia en `respaldo_v7_emojis`)**: el v6 con 307 emojis al final del vocabulario
+  (32.307; las palabras no cambian de id).
+  - Datos: 4 de los 166 ficheros de `pysentimiento/spanish-tweets` (Hugging Face, tuits de 2019, 14,4 M) en
+    `datos/tuits/`. `preparar_tuits.py` quita retuits, menciones, enlaces y etiquetas y se queda con los que están en
+    español (85 % de palabras en el vocabulario) y llevan emoji: 1,5 M tuits, 29 M tokens, 2,5 M emojis. Elige los
+    emojis con 300 usos o más en el primer fichero (307, el 91 % de los usos), sin tono de piel, y escribe
+    `tokens_charla_tuits.bin` (+ copia `_b`, así pesan un 9 % de la mezcla) y `tokens_val_tuits.bin`. El vocabulario
+    de antes queda en `datos/vocab_es_sin_emojis.tsv`.
+  - Tokenizador (`comun.py` y `Tokenizer.swift`, iguales): un emoji es un token (dibujo + selector, tono y uniones con
+    ZWJ, o bandera), normalizado sin tono ni FE0F (`emoji_clave` / `emojiKey`); en Python solo con
+    `tokenize(..., emojis=True)` para no cambiar los corpus de antes. Un emoji que no está en el vocabulario se quita
+    (en Swift también, no pasa a <unk>).
+  - `ampliar_vocab_emojis.py` añade las filas (media de las palabras + ruido) y deja el checkpoint sin optimizador;
+    `entrenar.py --seguir --corpus charla --val tokens_val_mezcla.bin --dim 384 --capas 6 --cabezas 6 --batch 256
+    --lr 3e-4 --minutos 60` (`tokens_val_mezcla.bin` = validación de chat + de tuits, para que el mejor punto cuente
+    los emojis).
+  - Palabras, con `evaluar.py` (pérdida / acierto 1.ª): chat sin signos 3,936 / 30,3 % → 3,934 / 30,3 %; diálogo
+    3,610 / 32,8 % → igual; web con tildes 4,026 / 26,8 % → 4,046 / 26,7 %. No empeora en lo que importa.
+  - Emojis, con `probar_emojis.py`: en tuits, donde iba un emoji, el más probable es ese el 25 % (entre 3, el 38 %).
+    Frases: «te quiero mucho» → ❤️, «me muero de risa» → 😂, «qué ganas de verte» → 😍, «enhorabuena» → 👏,
+    «qué asco» → 🤢, «buenas noches» → 😴. Las probabilidades son bajas (tras una frase casi siempre va otra palabra).
+  - Umbral para enseñarlo (`TextEngine.emojiThreshold` = 0,005, solo tras un espacio, en el hueco menos probable):
+    tras una palabra en tuits se enseña en el 20 % de las posiciones y acierta el 16 % de los emojis; en chat sin
+    emojis solo en el 0,3 %. Con 0,002: 30 % / 17 % y 0,8 % en chat; exigir que destaque entre los emojis (20–40 %
+    de su probabilidad) pierde muchos aciertos. Orden en la barra tras un espacio: el tuyo tras esa palabra → el del
+    modelo → el de las palabras clave (`emojiSuggestion`).
 - Modelos grandes preentrenados (GPT-2 español, Salamandra, Qwen…) no caben en un teclado (memoria, velocidad
   por pulsación). Se habló de usarlos como «profesor» (texto conversacional sintético) pero se aparcó: Adrián casi
   no usa la barra de sugerencias; lo suyo son las zonas y la autocorrección.
@@ -196,7 +222,6 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 
 ## Ideas pendientes
 
-- **Emojis con el modelo** (en marcha): meter los emojis en el tokenizador (Python y Swift) y reentrenar el v6 con un corpus de mensajes en español con emojis, para que los sugiera por el sentido de la frase y como palabra siguiente.
 - Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
