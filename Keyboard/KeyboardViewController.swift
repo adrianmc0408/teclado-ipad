@@ -640,7 +640,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// Emoji en la barra en vez de la sugerencia menos probable (nunca en vez de la
     /// corrección marcada ni de lo que has escrito tal cual).
     private func placeEmoji(_ e: String, in s: inout [Suggestion]) {
-        let em = Suggestion(title: e, text: e, emoji: true)
+        let et = Emojis.conTono(e)
+        let em = Suggestion(title: et, text: et, emoji: true)
         if s.count < 3 { s.append(em); return }
         if let i = s.lastIndex(where: { !$0.highlighted && !$0.quoted }) { s[i] = em }
     }

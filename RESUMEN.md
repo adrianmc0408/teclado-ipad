@@ -31,7 +31,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 | `Keyboard/NeuralLM.swift` | Inferencia del modelo de idioma (int8 mapeado del fichero, Accelerate) |
 | `Keyboard/Lexicon.swift`, `Tokenizer.swift`, `TouchModel.swift` | Vocabulario, tokenizador (idéntico al de Python) y desvío aprendido del dedo en cada tecla |
 | `Keyboard/SuggestionBar.swift` | Barra de sugerencias: tres huecos, botón de emojis, pulsación larga para olvidar |
-| `Keyboard/Emojis.swift`, `EmojiPanel.swift` | Emojis por categorías, recientes, emoji sugerido tras una palabra y el panel |
+| `Keyboard/Emojis.swift`, `EmojiPanel.swift`, `Resources/emojis.tsv` | Lista completa de emojis con tonos, recientes, emoji sugerido tras una palabra y el panel |
 | `Shared/` | Lo que comparten app y teclado: `Store` (App Group), `Backup` (copia), `Ajustes` |
 | `Keyboard/Resources/` | `modelo_es.bin` y `vocab_es.tsv` (el modelo que lleva la app) |
 | `modelo/` | Entrenamiento en Python/PyTorch (ver abajo) |
@@ -76,7 +76,10 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Olvidar una palabra aprendida**: mantener pulsada una sugerencia ofrece «Olvidar «x»» (o avisa si no la ha aprendido de ti). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
 - **Emojis**:
   - Sugerencia en la barra tras una palabra («gracias» → 🙏, «jajaja» → 😂, unas 200 palabras en `Emojis.porPalabra`). Ocupa el hueco de la sugerencia menos probable, nunca el de la corrección marcada. Elegida mientras escribes la palabra, la deja tal cual y pone el emoji detrás; tras el espacio, solo el emoji.
-  - Panel con el botón 🙂 a la izquierda de la barra: ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 9 categorías; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
+  - Panel con el botón 🙂 a la izquierda de la barra: ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 8 categorías como las de Apple; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
+  - **Todos los emojis de Unicode** (`Keyboard/Resources/emojis.tsv`, 1.923 emojis y 1.660 variantes de tono, Unicode 18.0), generados con `modelo/generar_emojis.py` desde `emoji-test.txt` de unicode.org (para actualizar: descargar el nuevo y volver a ejecutarlo). Orden de Unicode, que es el que sigue Apple; caras y personas juntas y actividades antes que viajes, como en el de Apple.
+  - Solo se enseña lo que el iPad sabe dibujar: hasta la versión de emoji que trae seguro su iPadOS (17.0: 15.0, 17.4: 15.1, 18.4: 16.0) y los más nuevos si la fuente `AppleColorEmoji` los dibuja como un solo dibujo (`Emojis.dibujable`, CoreText).
+  - **Tonos de piel**: mantener pulsado un emoji que los tiene abre encima la fila con el amarillo y los 5 tonos; se desliza y se suelta. El tono elegido se recuerda para ese emoji (`tonosEmoji`, entra en la copia) y se usa en el panel y en las sugerencias de la barra. De los de dos personas solo los de un mismo tono (los de dos tonos distintos, no).
 - **Ajustes en la app** (`Shared/Ajustes.swift`, en el almacén compartido; todos activados por defecto): autocorrección (sin ella la corrección se ofrece en la barra pero el espacio no la pone, y no hay tildes en la palabra anterior ni al cerrar la pregunta), mayúscula al empezar frase, punto con doble espacio, sugerir emojis, sonido y vibración. Sin datos compartidos la app no puede cambiarlos. Entran en la copia de seguridad.
 - **CI**: si falla la compilación, los errores salen también como anotaciones (`::error::`), que se leen desde la API pública de check-runs sin descargar el registro.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
