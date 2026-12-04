@@ -20,7 +20,8 @@ enum Backup {
     static let keys = [
         "palabrasUsuario", "formasUsuario", "parejasUsuario", "rechazadas", "deshechas2",
         "rechazadasLimpias1", "pesoIdiomas", "desviosTeclas", "dispersionToques", "dividido",
-    ]
+        "emojisRecientes",
+    ] + Ajustes.todos
 
     /// Qué ofrecer en la barra según el texto del campo.
     static func action(for before: String) -> Action? {

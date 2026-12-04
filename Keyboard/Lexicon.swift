@@ -116,9 +116,16 @@ final class UserLexicon {
         if dirty >= 10 { save() }
     }
 
+    /// Quita la palabra y lo que sabía de ella (también detrás de qué la escribes).
     func forget(_ word: String) {
-        counts[word.lowercased()] = nil
-        forms[word.lowercased()] = nil
+        let w = word.lowercased()
+        counts[w] = nil
+        forms[w] = nil
+        pairs[w] = nil
+        for k in Array(pairs.keys) where pairs[k]?[w] != nil {
+            pairs[k]?[w] = nil
+            if pairs[k]?.isEmpty == true { pairs[k] = nil }
+        }
         save()
     }
 

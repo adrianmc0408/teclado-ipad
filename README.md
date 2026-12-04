@@ -14,6 +14,10 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 - Zonas de pulsación dinámicas: las teclas probables "crecen" de forma invisible. El teclado aprende cómo
   pulsas (hacia dónde se desvía tu dedo y cuánto) y ajusta la fuerza de las zonas a tu precisión.
 - Teclas fantasma en el borde del teclado dividido (como en el de Apple).
+- Corrige letras de más, de menos o cambiadas de orden («caasa», «csa» → «casa»).
+- Emojis: sugeridos tras una palabra («gracias» → 🙏) y panel con el botón 🙂 de la barra.
+- Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti.
+- Ajustes en la app: autocorrección, mayúsculas, doble espacio, emojis, sonido y vibración.
 
 ## Instalar
 

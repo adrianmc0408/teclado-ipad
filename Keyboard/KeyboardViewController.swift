@@ -27,6 +27,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// querías quitarla y no cuenta para nada (como Gboard).
     private var pendingReject: (original: String, corrected: String, at: String)?
     private var lastSpace: TimeInterval = 0
+    /// El espacio de detrás lo puso el teclado al elegir una sugerencia: si lo siguiente es
+    /// un signo, el espacio pasa detrás de él («hola ,» → «hola, »), como en el de Apple.
+    private var autoSpace = false
+    /// Panel de emojis (en el sitio de las teclas), creado la primera vez que se abre.
+    private var emojiPanel: EmojiPanel?
+    /// Para que un aviso de la barra no borre otro posterior al quitarse.
+    private var barMessageToken = 0
+    private var autocorrectOn: Bool { Ajustes.on(Ajustes.correccion) }
 
     static let barHeight: CGFloat = 44
     private var proxy: UITextDocumentProxy { textDocumentProxy }
@@ -64,6 +72,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
         bar.onPick = { [weak self] s in self?.pick(s) }
         bar.onPaste = { [weak self] in self?.paste() }
+        bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
+        bar.onLongPress = { [weak self] s in self?.offerForget(s) }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
         // nombres de tus contactos y tus sustituciones de texto (lo único del iPad que
         // iPadOS deja leer a un teclado; lo que aprendió el de Apple es privado)
@@ -82,6 +92,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             kb.split = defaults.bool(forKey: "dividido")
         }
         lastKeyboardType = nil
+        hideEmojiPanel()
         updateAppearance()
         updateShift()
         refreshSuggestions()
@@ -230,15 +241,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func shouldAutoCap() -> Bool {
-        switch proxy.autocapitalizationType ?? .sentences {
+        let type = proxy.autocapitalizationType ?? .sentences
+        if type != .allCharacters && !Ajustes.on(Ajustes.mayusculas) { return false }
+        switch type {
         case .none: return false
         case .allCharacters: return true
         case .words:
             guard let last = before.last else { return true }
-            return last.isWhitespace
+            return last.isWhitespace || "¿¡".contains(last)
         default:
             if before.isEmpty { return true }
             if before.hasSuffix("\n") { return true }
+            // «¿» o «¡» que abren frase: «¿Qué tal?»; tras una coma no: «Hola, ¿qué tal?»
+            if let last = before.last, "¿¡".contains(last) {
+                let rest = before.dropLast()
+                if rest.hasSuffix("\n") { return true }
+                guard let prev = rest.trimmingCharacters(in: .whitespaces).last else { return true }
+                return ".!?¿¡".contains(prev)
+            }
             guard before.last?.isWhitespace == true else { return false }
             let t = before.trimmingCharacters(in: .whitespaces)
             guard let last = t.last else { return true }
@@ -316,7 +336,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                      centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
                                      keySize: kb.keySize)
         }
-        bar.set(engine.suggestions(prefix: word, correction: corr))
+        var sugs = engine.suggestions(prefix: word, correction: corr)
+        // sin autocorrección la corrección se ofrece, pero el espacio no la pone
+        if !autocorrectOn { for i in sugs.indices { sugs[i].highlighted = false } }
+        if Ajustes.on(Ajustes.emojis), let e = Emojis.para(word.isEmpty ? (wordBefore(dropping: 0) ?? "") : word) {
+            placeEmoji(e, in: &sugs)
+        }
+        bar.set(sugs)
         // (el botón de pegar ya lo pone iPadOS en su barra: deshacer, rehacer, pegar)
     }
 
@@ -351,7 +377,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             lastCorrection = nil
             return nil
         }
-        if let c = engine.correction(for: word, touches: touchPoints(for: word),
+        if autocorrectOn, let c = engine.correction(for: word, touches: touchPoints(for: word),
                                      centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
                                      keySize: kb.keySize) {
             for _ in 0..<word.count { proxy.deleteBackward() }
@@ -386,6 +412,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// tal» → «qué tal»). Se calcula aparte y solo se cambia si mientras tanto no has
     /// escrito nada más; borrar justo después lo deshace como cualquier corrección.
     private func checkPreviousWord(suffix: String) {
+        guard autocorrectOn else { return }
         // si la palabra recién terminada también se corrigió, deshacer devuelve las dos
         let curOriginal = lastCorrection?.original
         let snap = before
@@ -418,7 +445,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// «qué haces?»). Se llama con el «?» ya escrito. Dice si ha cambiado algo.
     private func checkQuestion() -> Bool {
         let b = before
-        guard b.hasSuffix("?"), !noCorrections else { return false }
+        guard b.hasSuffix("?"), !noCorrections, autocorrectOn else { return false }
         let body = b.dropLast()
         var start = body.startIndex
         if let i = body.lastIndex(where: { ".!?¿\n".contains($0) }) { start = body.index(after: i) }
@@ -436,13 +463,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?) {
         lastSpace = 0
+        let movedSpace = autoSpace && [".", ",", "?", "!", ";", ":", ")"].contains(text) && before.hasSuffix(" ")
+        autoSpace = false
+        if movedSpace { proxy.deleteBackward() }
         if text.count == 1, let ch = text.first, ch.isLetter || ch == "'" {
             proxy.insertText(text)
             wordTouches.append((text, point, key?.frame))
             lastCorrection = nil
         } else {
             var ended = false
-            if [".", ",", "?", "!", ";", ":"].contains(text) {
+            if movedSpace {
+                // la palabra de delante la elegiste en la barra: ni se corrige ni se cuenta otra vez
+                lastCorrection = nil
+            } else if [".", ",", "?", "!", ";", ":"].contains(text) {
                 ended = applyAutocorrect(suffix: text) != nil
                 if lastCorrection != nil { lastCorrection?.suffix = text }
             } else {
@@ -451,6 +484,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             proxy.insertText(text)
             let asked = text == "?" && checkQuestion()
             if ended && !asked { checkPreviousWord(suffix: text) }
+            if movedSpace {
+                proxy.insertText(" ")
+            }
             wordTouches = []
             updateShift()
         }
@@ -458,10 +494,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbSpace() {
+        autoSpace = false
         let now = CACurrentMediaTime()
         let b = before
         // doble espacio = punto, pero no en direcciones ni correos
-        if now - lastSpace < 0.5, !plainField, b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
+        if now - lastSpace < 0.5, !plainField, Ajustes.on(Ajustes.puntoDoble), b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
             proxy.deleteBackward()
             proxy.insertText(". ")
             lastSpace = 0
@@ -478,6 +515,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbEnter() {
+        autoSpace = false
         applyAutocorrect(suffix: "\n")
         proxy.insertText("\n")
         lastSpace = 0
@@ -487,6 +525,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbDelete(repeatCount: Int) {
+        autoSpace = false
         lastSpace = 0
         if repeatCount == 0, let lc = lastCorrection, before.hasSuffix(lc.corrected + lc.suffix) {
             // borrar justo después de una autocorrección la deshace
@@ -565,18 +604,26 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbFeedback(_ kind: Int) {
         guard hasFullAccess else { return }
-        AudioServicesPlaySystemSound(kind == 1 ? 1155 : (kind == 2 ? 1156 : 1104))
-        haptic.impactOccurred(intensity: 0.6)
+        if Ajustes.on(Ajustes.sonido) { AudioServicesPlaySystemSound(kind == 1 ? 1155 : (kind == 2 ? 1156 : 1104)) }
+        if Ajustes.on(Ajustes.vibracion) { haptic.impactOccurred(intensity: 0.6) }
     }
 
     // MARK: barra de sugerencias
 
     private func pick(_ s: Suggestion) {
         if let a = s.action { backup(a); return }
+        if let f = s.forget {
+            engine.forget(f)
+            showBarMessage("✓ «\(f)» olvidada")
+            return
+        }
+        if s.dismiss { barMessageToken += 1; refreshSuggestions(); return }
+        if s.emoji { pickEmoji(s.text); return }
         let word = currentWord()
         let prevWord = wordBefore(dropping: word.count)
         for _ in 0..<word.count { proxy.deleteBackward() }
         proxy.insertText(s.text + " ")
+        autoSpace = true
         if let p = prevWord { engine.learnPair(p, s.text) }
         if s.quoted {
             engine.learnRejected(s.text, corrected: nil, deliberate: true)
@@ -587,6 +634,114 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         wordTouches = []
         lastSpace = 0
         updateShift()
+        refreshSuggestions()
+    }
+
+    /// Emoji en la barra en vez de la sugerencia menos probable (nunca en vez de la
+    /// corrección marcada ni de lo que has escrito tal cual).
+    private func placeEmoji(_ e: String, in s: inout [Suggestion]) {
+        let em = Suggestion(title: e, text: e, emoji: true)
+        if s.count < 3 { s.append(em); return }
+        if let i = s.lastIndex(where: { !$0.highlighted && !$0.quoted }) { s[i] = em }
+    }
+
+    /// Emoji de la barra: va detrás de la palabra («gracias 🙏 »), que se queda como está.
+    private func pickEmoji(_ e: String) {
+        let word = currentWord()
+        if !word.isEmpty {
+            if let p = wordBefore(dropping: word.count) { engine.learnPair(p, word) }
+            engine.learn(word)
+            proxy.insertText(" ")
+        }
+        proxy.insertText(e + " ")
+        Emojis.usado(e)
+        autoSpace = true
+        lastCorrection = nil
+        wordTouches = []
+        lastSpace = 0
+        updateShift()
+        refreshSuggestions()
+    }
+
+    /// Mantener pulsada una sugerencia: si es una palabra aprendida, ofrece olvidarla.
+    private func offerForget(_ s: Suggestion) {
+        guard s.action == nil, s.forget == nil, !s.dismiss, !s.emoji, !s.text.isEmpty else { return }
+        if hasFullAccess && Ajustes.on(Ajustes.vibracion) { haptic.impactOccurred(intensity: 0.9) }
+        guard engine.canForget(s.text) else {
+            showBarMessage("«\(s.text)» no la ha aprendido de ti")
+            return
+        }
+        barMessageToken += 1
+        bar.set([Suggestion(title: "Olvidar «\(s.text)»", text: "", highlighted: true, forget: s.text),
+                 Suggestion(title: "Cancelar", text: "", dismiss: true)])
+    }
+
+    /// Un aviso en la barra que se quita solo.
+    private func showBarMessage(_ t: String) {
+        bar.set([Suggestion(title: t, text: "", dismiss: true)])
+        barMessageToken += 1
+        let tok = barMessageToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self = self, self.barMessageToken == tok else { return }
+            self.refreshSuggestions()
+        }
+    }
+
+    // MARK: panel de emojis
+
+    private func toggleEmojiPanel() {
+        if let p = emojiPanel, !p.isHidden { hideEmojiPanel() } else { showEmojiPanel() }
+    }
+
+    private func showEmojiPanel() {
+        let p: EmojiPanel
+        if let e = emojiPanel {
+            p = e
+        } else {
+            p = EmojiPanel()
+            p.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(p)
+            NSLayoutConstraint.activate([
+                p.topAnchor.constraint(equalTo: kb.topAnchor),
+                p.bottomAnchor.constraint(equalTo: kb.bottomAnchor),
+                p.leadingAnchor.constraint(equalTo: kb.leadingAnchor),
+                p.trailingAnchor.constraint(equalTo: kb.trailingAnchor),
+            ])
+            p.onInsert = { [weak self] e in self?.insertEmoji(e) }
+            p.onDelete = { [weak self] in self?.emojiDelete() }
+            p.onClose = { [weak self] in self?.hideEmojiPanel() }
+            emojiPanel = p
+        }
+        p.reload()
+        p.isHidden = false
+        kb.isHidden = true
+    }
+
+    private func hideEmojiPanel() {
+        guard let p = emojiPanel, !p.isHidden else { return }
+        p.isHidden = true
+        kb.isHidden = false
+        updateShift()
+        refreshSuggestions()
+    }
+
+    private func insertEmoji(_ e: String) {
+        proxy.insertText(e)
+        Emojis.usado(e)
+        autoSpace = false
+        lastCorrection = nil
+        wordTouches = []
+        lastSpace = 0
+        kbFeedback(0)
+        refreshSuggestions()
+    }
+
+    private func emojiDelete() {
+        proxy.deleteBackward()
+        autoSpace = false
+        lastCorrection = nil
+        wordTouches = []
+        kbFeedback(1)
         refreshSuggestions()
     }
 

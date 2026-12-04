@@ -1,16 +1,21 @@
 import UIKit
 
-/// Barra de predicción de arriba: tres sugerencias y el botón de pegar.
+/// Barra de predicción de arriba: tres sugerencias, el botón de emojis y el de pegar.
 final class SuggestionBar: UIView {
     var onPick: ((Suggestion) -> Void)?
     var onPaste: (() -> Void)?
+    var onEmoji: (() -> Void)?
+    /// Mantener pulsada una sugerencia (para olvidar una palabra aprendida).
+    var onLongPress: ((Suggestion) -> Void)?
 
     private var buttons: [UIButton] = []
     private var separators: [UIView] = []
     private let pasteButton = UIButton(type: .system)
+    private let emojiButton = UIButton(type: .system)
     private var items: [Suggestion] = []
     var theme = Theme(dark: false) { didSet { apply() } }
     var showsPaste = false { didSet { if oldValue != showsPaste { setNeedsLayout() } } }
+    var showsEmoji = true { didSet { if oldValue != showsEmoji { setNeedsLayout() } } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -24,6 +29,9 @@ final class SuggestionBar: UIView {
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.minimumScaleFactor = 0.7
             b.addTarget(self, action: #selector(tap(_:)), for: .touchUpInside)
+            let lp = UILongPressGestureRecognizer(target: self, action: #selector(longPress(_:)))
+            lp.minimumPressDuration = 0.5
+            b.addGestureRecognizer(lp)
             b.layer.cornerRadius = 8
             b.layer.cornerCurve = .continuous
             addSubview(b)
@@ -38,6 +46,9 @@ final class SuggestionBar: UIView {
         pasteButton.setImage(UIImage(systemName: "doc.on.clipboard", withConfiguration: cfg), for: .normal)
         pasteButton.addTarget(self, action: #selector(pasteTapped), for: .touchUpInside)
         addSubview(pasteButton)
+        emojiButton.setImage(UIImage(systemName: "face.smiling", withConfiguration: cfg), for: .normal)
+        emojiButton.addTarget(self, action: #selector(emojiTapped), for: .touchUpInside)
+        addSubview(emojiButton)
         apply()
     }
 
@@ -63,15 +74,18 @@ final class SuggestionBar: UIView {
         }
         for v in separators { v.backgroundColor = theme.barSeparator }
         pasteButton.tintColor = theme.barText
+        emojiButton.tintColor = theme.barText
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let b = bounds
-        let side: CGFloat = showsPaste ? 56 : 0
+        let side: CGFloat = showsPaste || showsEmoji ? 56 : 0
         pasteButton.isHidden = !showsPaste
         pasteButton.frame = CGRect(x: 4, y: 0, width: side, height: b.height)
+        emojiButton.isHidden = showsPaste || !showsEmoji
+        emojiButton.frame = CGRect(x: 4, y: 0, width: side, height: b.height)
         // en iPad las sugerencias van centradas y no ocupan todo el ancho
         let total = min(b.width - 2 * side - 16, 720)
         let x0 = (b.width - total) / 2
@@ -92,4 +106,11 @@ final class SuggestionBar: UIView {
     }
 
     @objc private func pasteTapped() { onPaste?() }
+
+    @objc private func emojiTapped() { onEmoji?() }
+
+    @objc private func longPress(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, let b = g.view, b.tag < items.count else { return }
+        onLongPress?(items[b.tag])
+    }
 }

@@ -6,6 +6,9 @@ struct Suggestion {
     var quoted = false        // la palabra tal cual la has escrito
     var highlighted = false   // la que se aplicará al pulsar espacio
     var action: Backup.Action? = nil   // botón de la copia de seguridad, no una palabra
+    var emoji = false         // un emoji que va con la palabra («gracias» → 🙏)
+    var forget: String? = nil // botón «Olvidar» de una palabra aprendida
+    var dismiss = false       // aviso o «Cancelar»: al pulsarlo vuelven las sugerencias
 }
 
 /// Un idioma: su vocabulario, su modelo neuronal y el corrector del sistema para él.
@@ -397,7 +400,18 @@ final class TextEngine {
                 if best == nil || s > best!.0 { best = (s, l.lexicon.display[i]) }
             }
         }
-        // letras de más o de menos: las propone el corrector del sistema (del idioma en que vas)
+        // letras de más, de menos o cambiadas de orden («caasa», «csa», «csaa» → «casa»),
+        // buscadas en el vocabulario propio y puntuadas con el modelo como las demás
+        for l in langs where l.weight >= 0.05 {
+            let lw = log(l.weight)
+            for (key, cost) in TextEngine.editKeys(Fold.loose(typed)) {
+                for i in l.lexicon.byLoose[key] ?? [] {
+                    let s = cost + log(wordProb(l, i) + 1e-9) + lw
+                    if best == nil || s > best!.0 { best = (s, l.lexicon.display[i]) }
+                }
+            }
+        }
+        // y lo que proponga el corrector del sistema (del idioma en que vas)
         let ns = typed as NSString
         let guesses = checker.guesses(forWordRange: NSRange(location: 0, length: ns.length), in: typed,
                                       language: dom.checkerLang) ?? []
@@ -706,6 +720,45 @@ final class TextEngine {
         return prev[b.count]
     }
 
+    /// Coste de una letra de más, de menos o de dos cambiadas de orden (en log de
+    /// probabilidad). Sacado con modelo/probar_correccion.py: ver RESUMEN.
+    static let editCost: Float = -6
+    /// Letra de más repetida («caasa»): es el fallo más típico, cuesta menos.
+    static let doubleBonus: Float = 1.5
+
+    /// Claves (como `Fold.looseKey`) de lo que sale quitando una letra, poniendo una o
+    /// cambiando dos seguidas de orden, con su coste.
+    static func editKeys(_ w: [UInt32]) -> [(String, Float)] {
+        func key(_ v: [UInt32]) -> String {
+            var s = String.UnicodeScalarView()
+            for x in v { if let u = Unicode.Scalar(x) { s.append(u) } }
+            return String(s)
+        }
+        let n = w.count
+        var out: [(String, Float)] = []
+        for i in 0..<n {
+            var v = w
+            v.remove(at: i)
+            let double = (i > 0 && w[i] == w[i - 1]) || (i + 1 < n && w[i] == w[i + 1])
+            out.append((key(v), editCost + (double ? doubleBonus : 0)))
+        }
+        for i in 0...n {
+            for c in UInt32(97)...UInt32(122) {
+                var v = w
+                v.insert(c, at: i)
+                out.append((key(v), editCost))
+            }
+        }
+        if n >= 2 {
+            for i in 0..<(n - 1) where w[i] != w[i + 1] {
+                var v = w
+                v.swapAt(i, i + 1)
+                out.append((key(v), editCost))
+            }
+        }
+        return out
+    }
+
     /// Teclas vecinas en el teclado (misma fila o la de al lado).
     private static let typoNeighbors: [Character: [Character]] = {
         let rows = ["qwertyuiop", "asdfghjklñ", "zxcvbnm"]
@@ -898,6 +951,26 @@ final class TextEngine {
     }
 
     func save() { user.save() }
+
+    /// Si es una palabra que ha aprendido de ti (o que pediste no corregir).
+    func canForget(_ word: String) -> Bool {
+        let low = word.lowercased()
+        return user.count(low) > 0 || rejected.contains(low) || undone[low] != nil
+    }
+
+    /// Olvida una palabra aprendida: deja de proponerla por ti y vuelve a corregirse.
+    func forget(_ word: String) {
+        let low = word.lowercased()
+        user.forget(low)
+        UITextChecker.unlearnWord(word)
+        UITextChecker.unlearnWord(low)
+        rejected.remove(low)
+        undone[low] = nil
+        Store.defaults.set(Array(rejected), forKey: "rechazadas")
+        Store.defaults.set(undone, forKey: "deshechas2")
+        userFolded = [:]
+        version += 1
+    }
 
     /// Marca de la última copia restaurada que se ha leído.
     private var loadedRestore = Store.defaults.double(forKey: Backup.restoredKey)

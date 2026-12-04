@@ -30,6 +30,9 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 | `Keyboard/TextEngine.swift` | Sugerencias, autocorrección, probabilidad de cada letra, aprendizaje del usuario |
 | `Keyboard/NeuralLM.swift` | Inferencia del modelo de idioma (int8 mapeado del fichero, Accelerate) |
 | `Keyboard/Lexicon.swift`, `Tokenizer.swift`, `TouchModel.swift` | Vocabulario, tokenizador (idéntico al de Python) y desvío aprendido del dedo en cada tecla |
+| `Keyboard/SuggestionBar.swift` | Barra de sugerencias: tres huecos, botón de emojis, pulsación larga para olvidar |
+| `Keyboard/Emojis.swift`, `EmojiPanel.swift` | Emojis por categorías, recientes, emoji sugerido tras una palabra y el panel |
+| `Shared/` | Lo que comparten app y teclado: `Store` (App Group), `Backup` (copia), `Ajustes` |
 | `Keyboard/Resources/` | `modelo_es.bin` y `vocab_es.tsv` (el modelo que lleva la app) |
 | `modelo/` | Entrenamiento en Python/PyTorch (ver abajo) |
 | `.github/workflows/compilar.yml` | XcodeGen → xcodebuild sin firmar → comprueba que la app no está vacía → IPA → Release |
@@ -64,6 +67,18 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Español e inglés a la vez** (`TextEngine`, clase `Language` por idioma): con las últimas 12 palabras calcula el peso de cada idioma (frecuencia de cada palabra en cada vocabulario, más peso a las recientes) y pesa sugerencias, zonas y correcciones por él. Una palabra buena en el otro idioma («meeting») se respeta, pero compite con las correcciones según lo probable que es ese idioma («com» → «con» en español). Tildes solo en el idioma dominante. Si falta `modelo_en.bin`/`vocab_en.tsv`, funciona solo en español.
 - **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla y **cuánto se dispersan tus toques**, y con eso ajusta la fuerza de las zonas y el tamaño del núcleo (`TouchModel.zoneParams`, tabla sacada con `modelo/ajustar_zonas.py`). Es lo que más le importa a Adrián: no fallar al escribir.
   - Simulador (`modelo/simular_toques.py`, teclado dividido, 1.500 palabras, dedo con desvío de 0,25 de tecla): palabras con algún fallo 11,1 % sin zonas, 3,6 % con zonas de solo diccionario, 2,3 % con el modelo de IA. Con desvío 0,35: 48 %, 24 %, 19,6 %, y 14,3 % con zonas fuertes. El modelo grande no mejora las zonas frente al pequeño. Con palabras desconocidas (nombres) la IA no aporta y las zonas fuertes estropean algo más: por eso la fuerza depende de tu precisión.
+- **Letras de más, de menos o cambiadas** («caasa», «csa», «csaa» → «casa»): además de las sustituciones con la distancia a las teclas y de lo que propone `UITextChecker` (que ya puntúa a −3 por letra de distancia), `correction()` busca en el vocabulario propio todo lo que sale quitando una letra, poniendo una (a–z) o cambiando dos seguidas de orden (`editKeys`, clave como `Fold.looseKey`), con coste `editCost` = −6 (−4,5 si la letra de más está repetida). Medido con `modelo/probar_correccion.py` (v6, 1.000 erratas de chat por tipo, toques simulados en el dividido), sin contar lo que aporte Apple:
+  - antes: tecla vecina 99,7 %, falta una letra 0 %, sobra una 0 %, cambiadas 9 %; estropea el 13 % de las palabras raras que no están en el vocabulario (prueba pesimista: quita del vocabulario las palabras más allá de la 15.000);
+  - con −6: 99,7 %, 84 %, 96 %, 89 %; estropea el 31 %. Con −3 arregla algo más (90/99/93 %) pero estropea el 53 %; con −8, 72/89/81 % y 23 %.
+  - Lo que se estropea se deshace borrando y a la segunda se aprende; las palabras que escribes a menudo, tus contactos y tus sustituciones ya no se corrigen.
+- **Mayúscula tras «¿» y «¡»** que abren frase («¿Qué tal?»), pero no tras una coma («Hola, ¿qué tal?»). En campos de nombres (`.words`) también.
+- **Espacio y signo tras elegir sugerencia**: la sugerencia pone su espacio detrás; si lo siguiente es un signo (. , ? ! ; : )) el espacio pasa detrás de él («hola ,» → «hola, »), como en el de Apple (`autoSpace`).
+- **Olvidar una palabra aprendida**: mantener pulsada una sugerencia ofrece «Olvidar «x»» (o avisa si no la ha aprendido de ti). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
+- **Emojis**:
+  - Sugerencia en la barra tras una palabra («gracias» → 🙏, «jajaja» → 😂, unas 200 palabras en `Emojis.porPalabra`). Ocupa el hueco de la sugerencia menos probable, nunca el de la corrección marcada. Elegida mientras escribes la palabra, la deja tal cual y pone el emoji detrás; tras el espacio, solo el emoji.
+  - Panel con el botón 🙂 a la izquierda de la barra: ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 9 categorías; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
+- **Ajustes en la app** (`Shared/Ajustes.swift`, en el almacén compartido; todos activados por defecto): autocorrección (sin ella la corrección se ofrece en la barra pero el espacio no la pone, y no hay tildes en la palabra anterior ni al cerrar la pregunta), mayúscula al empezar frase, punto con doble espacio, sugerir emojis, sonido y vibración. Sin datos compartidos la app no puede cambiarlos. Entran en la copia de seguridad.
+- **CI**: si falla la compilación, los errores salen también como anotaciones (`::error::`), que se leen desde la API pública de check-runs sin descargar el registro.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
 - **Pulsaciones perdidas en el borde de las teclas** (4 dic 2026): con el diagnóstico se vio que esos
   toques ni llegaban al teclado. Causa (confirmada en el iPad): **iOS no entrega los toques en zonas
@@ -178,7 +193,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 
 ## Ideas pendientes
 
-- Banco de pruebas de la autocorrección (erratas simuladas: tecla vecina, letras cambiadas de orden, que faltan o sobran) y buscar esas erratas con el vocabulario propio, no solo con las sugerencias de `UITextChecker`.
+- Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
   más idiomas.

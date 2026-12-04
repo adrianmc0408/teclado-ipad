@@ -18,6 +18,12 @@ struct ContentView: View {
     @State private var importarCarpeta = false
     @State private var aviso = ""
     @State private var refresco = 0
+    @AppStorage(Ajustes.sonido, store: Store.defaults) private var sonido = true
+    @AppStorage(Ajustes.vibracion, store: Store.defaults) private var vibracion = true
+    @AppStorage(Ajustes.correccion, store: Store.defaults) private var correccion = true
+    @AppStorage(Ajustes.puntoDoble, store: Store.defaults) private var puntoDoble = true
+    @AppStorage(Ajustes.mayusculas, store: Store.defaults) private var mayusculas = true
+    @AppStorage(Ajustes.emojis, store: Store.defaults) private var emojis = true
 
     /// El teclado usa el mismo almacén que la app (lo apunta al aparecer).
     private var compartido: Bool {
@@ -39,12 +45,32 @@ struct ContentView: View {
                         }
                     }
                 }
+                Section {
+                    Toggle("Autocorrección", isOn: $correccion)
+                    Toggle("Mayúscula al empezar frase", isOn: $mayusculas)
+                    Toggle("Punto con doble espacio", isOn: $puntoDoble)
+                    Toggle("Sugerir emojis", isOn: $emojis)
+                    Toggle("Sonido al pulsar", isOn: $sonido)
+                    Toggle("Vibración al pulsar", isOn: $vibracion)
+                } header: {
+                    Text("Ajustes del teclado")
+                } footer: {
+                    if compartido {
+                        Text("Sin autocorrección la corrección sigue saliendo en la barra, pero el espacio no la pone. "
+                             + "El sonido y la vibración necesitan «Permitir acceso total».")
+                    } else {
+                        Text("El teclado todavía no comparte datos con la app: escribe algo con él y vuelve. "
+                             + "Hasta entonces usa los ajustes de siempre (todo activado).")
+                    }
+                }
                 Section("Gestos") {
                     Label("Separa dos dedos sobre el teclado para dividirlo; júntalos para unirlo", systemImage: "arrow.left.and.right")
                     Label("Desliza hacia abajo en una tecla para escribir el carácter gris", systemImage: "arrow.down")
                     Label("Mantén pulsada la barra espaciadora (o usa dos dedos) para mover el cursor", systemImage: "cursorarrow.motionlines")
                     Label("Mantén pulsada una letra para ver los acentos", systemImage: "character")
                     Label("Borra justo después de una autocorrección para deshacerla", systemImage: "delete.left")
+                    Label("Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti", systemImage: "hand.tap")
+                    Label("Toca 🙂 a la izquierda de la barra para los emojis; «ABC» vuelve a las letras", systemImage: "face.smiling")
                 }
                 Section("Prueba") {
                     TextEditor(text: $prueba)

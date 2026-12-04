@@ -43,7 +43,8 @@ jobs:
 
       - name: Errores de compilación
         if: failure()
-        run: grep -E "error:" build.log | sort -u | head -80 || true
+        # también como anotaciones: se leen desde fuera sin descargar el registro
+        run: grep -E "error:" build.log | sort -u | head -40 | sed 's/^/::error::/' || true
 
       - name: Empaquetar IPA
         run: |
