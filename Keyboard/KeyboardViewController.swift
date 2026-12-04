@@ -7,6 +7,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var kb: KeyboardView!
     private let bar = SuggestionBar()
     private var heightConstraint: NSLayoutConstraint?
+    private var barHeightConstraint: NSLayoutConstraint?
+    /// La barra se quita en campos donde nunca hay sugerencias (direcciones, correos,
+    /// contraseñas...) y el teclado queda más bajo.
+    private var barVisible = true
+    private var barH: CGFloat { barVisible ? KeyboardViewController.barHeight : 0 }
     private let defaults = UserDefaults.standard
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -40,11 +45,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
         view.addSubview(kb)
+        let bh = bar.heightAnchor.constraint(equalToConstant: KeyboardViewController.barHeight)
+        barHeightConstraint = bh
         NSLayoutConstraint.activate([
+            bh,
             bar.topAnchor.constraint(equalTo: view.topAnchor),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: KeyboardViewController.barHeight),
             kb.topAnchor.constraint(equalTo: bar.bottomAnchor),
             kb.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             kb.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -130,7 +137,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if kb?.isMorphing == true { return }
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let split = kb?.split ?? false
-        let target = (KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: split)).rounded()
+        let target = (barH + KeyboardView.keysHeight(width: w, split: split)).rounded()
         if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }
 
@@ -179,6 +186,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
         }
         kb.field = fieldKind
+        // solo por el tipo de campo, no por lo que escribes («www.» en un mensaje no la
+        // quita): si apareciera y desapareciera mientras escribes, el teclado daría saltos
+        let show = !plainField
+        if show != barVisible {
+            barVisible = show
+            bar.isHidden = !show
+            barHeightConstraint?.constant = barH
+            kb.spaceAbove = barH
+            updateHeight()
+        }
     }
 
     private var fieldKind: FieldKind {
@@ -506,8 +523,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// y la animación iba a trompicones. Al terminar, updateHeight() pone el del modo final.
     func kbMorphHeight(_ progress: CGFloat) {
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
-        let hf = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: false)
-        let hs = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: true)
+        let hf = barH + KeyboardView.keysHeight(width: w, split: false)
+        let hs = barH + KeyboardView.keysHeight(width: w, split: true)
         let target = max(hf, hs).rounded()
         if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }

@@ -31,6 +31,9 @@ final class KeyboardView: UIView {
     var enterLabel = "" { didSet { if oldValue != enterLabel { refreshLabels() } } }
     var enterBlue = false { didSet { if oldValue != enterBlue { refreshLabels() } } }
     var showsGlobe = true { didSet { refreshLabels() } }
+    /// Alto de la barra de sugerencias encima (0 si está oculta): hasta ahí puede subir la
+    /// ventanita de acentos.
+    var spaceAbove: CGFloat = KeyboardViewController.barHeight
     /// Tipo de campo: añade «/ .com», «@ .» o «@ #» junto a la barra espaciadora.
     var field: FieldKind = .normal { didSet { if oldValue != field { rebuild() } } }
 
@@ -509,7 +512,7 @@ final class KeyboardView: UIView {
     private func showAccents(_ f: Finger, base: String, options: [String]) {
         guard let k = f.key else { return }
         f.mode = .accents
-        let opts = shift != .off ? options.map { $0.uppercased() } : options
+        let opts = shift != .off ? options.map { $0.first?.isLetter == true ? $0.uppercased() : $0 } : options
         let cell = min(k.frame.width, 56)
         let w = AccentPopup.width(count: opts.count, cell: cell)
         // la primera opción, justo encima de la tecla; si hacia la derecha no cabe, la ventana
@@ -521,7 +524,7 @@ final class KeyboardView: UIView {
         let pop = AccentPopup(options: opts, theme: theme, cell: cell, reversed: reversed)
         // encima de la tecla, pero sin pasar del borde de arriba de la barra de sugerencias
         // (más arriba ya no es nuestro y se veía cortada); en la fila de arriba tapa un poco la tecla
-        let minY = -KeyboardViewController.barHeight + 4
+        let minY = -spaceAbove + 4
         pop.frame.origin = CGPoint(x: x, y: max(minY, k.frame.minY - pop.frame.height - 4))
         addSubview(pop)
         pop.select(pop.index(forX: f.last.x))
