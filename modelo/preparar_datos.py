@@ -14,10 +14,8 @@ import time
 from array import array
 from collections import Counter
 
-from comun import (EOS, FIRST_WORD_ID, NUM, PUNCT, SENTENCE_END, SPECIALS,
-                   UNK, progreso, tokenize)
-
-DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
+from comun import (DATOS, EOS, FIRST_WORD_ID, IDIOMA, NUM, PUNCT, SENTENCE_END,
+                   SPECIALS, UNK, VOCAB, progreso, tokenize)
 
 
 def _es_espana(url):
@@ -72,6 +70,27 @@ def iter_hf_text(max_chars, otros):
     raise SystemExit("No se pudo descargar ningún corpus. Prueba con --texto.")
 
 
+def iter_hf_text_en(max_chars):
+    """Texto web en inglés (FineWeb, muestra de 10 B) y, si falla, la Wikipedia en inglés."""
+    from datasets import load_dataset
+    for repo, cfg in [("HuggingFaceFW/fineweb", "sample-10BT"), ("wikimedia/wikipedia", "20231101.en")]:
+        try:
+            ds = load_dataset(repo, name=cfg, split="train", streaming=True)
+            print(f"Descargando de {repo} ({cfg})...")
+            progreso(fase="datos", fuente=f"{repo} ({cfg})")
+            total = 0
+            for row in ds:
+                t = row["text"]
+                total += len(t)
+                yield t
+                if total >= max_chars:
+                    return
+            return
+        except Exception as e:  # noqa: BLE001
+            print(f"  No se pudo usar {repo}: {e}", file=sys.stderr)
+    raise SystemExit("No se pudo descargar ningún corpus. Prueba con --texto.")
+
+
 def iter_file_text(path):
     with open(path, encoding="utf-8", errors="ignore") as f:
         buf = []
@@ -101,7 +120,12 @@ def main():
     next_report = 5_000_000
     t0 = time.time()
     progreso(fase="datos", datos_hecho=0, datos_total=args.palabras, datos_min=0)
-    src = iter_file_text(args.texto) if args.texto else iter_hf_text(args.palabras * 7, args.otros)
+    if args.texto:
+        src = iter_file_text(args.texto)
+    elif IDIOMA == "en":
+        src = iter_hf_text_en(args.palabras * 7)
+    else:
+        src = iter_hf_text(args.palabras * 7, args.otros)
     with open(tmp, "w", encoding="utf-8") as out:
         for doc in src:
             for line in doc.split("\n"):
@@ -143,7 +167,7 @@ def main():
     top = [w for w, c in total.most_common(n_words) if c >= 3]
     itos = SPECIALS + PUNCT + top
     stoi = {w: i for i, w in enumerate(itos)}
-    with open(os.path.join(DATOS, "vocab_es.tsv"), "w", encoding="utf-8") as f:
+    with open(os.path.join(DATOS, VOCAB), "w", encoding="utf-8") as f:
         f.write("id\tpalabra\tforma\tfrecuencia\n")
         for i, w in enumerate(itos):
             c = total.get(w, 0)

@@ -19,12 +19,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from comun import (EOS, FIRST_WORD_ID, NUM, UNK, progreso, read_vocab,
-                   tokenize, write_model)
+from comun import (DATOS, EOS, FIRST_WORD_ID, MODELO, NUM, SALIDA, UNK, VOCAB,
+                   progreso, read_vocab, tokenize, write_model)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DATOS = os.path.join(BASE, "datos")
-SALIDA = os.path.join(BASE, "salida")
 
 
 # ------------------------------------------------------------------- modelo
@@ -180,7 +178,7 @@ def main():
         amp = torch.autocast("cpu", enabled=False)
 
     train, val = load_train(), load("tokens_val.bin")
-    vocab = sum(1 for _ in open(os.path.join(DATOS, "vocab_es.tsv"), encoding="utf-8")) - 1
+    vocab = sum(1 for _ in open(os.path.join(DATOS, VOCAB), encoding="utf-8")) - 1
     cfg = {"vocab": vocab, "dim": args.dim, "layers": args.capas,
            "heads": args.cabezas, "ctx": args.ctx, "first_word_id": FIRST_WORD_ID,
            "gelu": "tanh", "layernorm_eps": 1e-5}
@@ -201,7 +199,7 @@ def main():
         model.load_state_dict(st["model"]); opt.load_state_dict(st["opt"])
         print("Continuando desde checkpoint.pt")
 
-    words, display, _ = read_vocab(os.path.join(DATOS, "vocab_es.tsv"))
+    words, display, _ = read_vocab(os.path.join(DATOS, VOCAB))
     historial = []
     progreso(fase="entrenando", minutos=args.minutos, transcurrido=0, historial=historial,
              parametros=round(n_params / 1e6, 1), gpu=torch.cuda.get_device_name(0)
@@ -249,12 +247,12 @@ def main():
 
     st = torch.load(ckpt, map_location=device)
     model.load_state_dict(st["model"])
-    export(model, cfg, os.path.join(SALIDA, "modelo_es.bin"))
-    shutil.copy(os.path.join(DATOS, "vocab_es.tsv"), os.path.join(SALIDA, "vocab_es.tsv"))
+    export(model, cfg, os.path.join(SALIDA, MODELO))
+    shutil.copy(os.path.join(DATOS, VOCAB), os.path.join(SALIDA, VOCAB))
     with open(os.path.join(SALIDA, "config.json"), "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
-    mb = os.path.getsize(os.path.join(SALIDA, "modelo_es.bin")) / 1e6
-    print(f"\nListo. Modelo exportado: salida/modelo_es.bin ({mb:.1f} MB)")
+    mb = os.path.getsize(os.path.join(SALIDA, MODELO)) / 1e6
+    print(f"\nListo. Modelo exportado: {os.path.join(SALIDA, MODELO)} ({mb:.1f} MB)")
     print("Pruébalo con probar.bat")
     progreso(fase="terminado", tamano_mb=round(mb, 1))
 

@@ -18,10 +18,9 @@ import time
 from array import array
 from multiprocessing import Pool
 
-from comun import EOS, NUM, UNK, read_vocab, tokenize
+from comun import DATOS, EOS, NUM, UNK, VOCAB, read_vocab, tokenize
 from preparar_datos import _es_espana
 
-DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos")
 NUEVOS = os.path.join(DATOS, "nuevos")
 REPO = "HuggingFaceFW/fineweb-2"
 
@@ -30,7 +29,7 @@ _stoi = None
 
 def _init():
     global _stoi
-    words, _, _ = read_vocab(os.path.join(DATOS, "vocab_es.tsv"))
+    words, _, _ = read_vocab(os.path.join(DATOS, VOCAB))
     _stoi = {w: i for i, w in enumerate(words)}
 
 

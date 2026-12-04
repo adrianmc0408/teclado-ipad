@@ -4,6 +4,7 @@ El teclado (Swift) tiene que reproducir exactamente este tokenizador, así que
 se mantiene a propósito muy simple.
 """
 import json
+import os
 import re
 import struct
 
@@ -15,6 +16,16 @@ TOKEN_RE = re.compile(
     r"|\d+(?:[.,:]\d+)*"                # número (12, 3,5, 10:30)
     r"|\.\.\.|…|[.,;:?!¿¡()\"«»“”]"     # signos
 )
+
+# Idioma del modelo: TECLADO_IDIOMA=en entrena el inglés en datos_en/ y salida_en/
+# (el español, el de siempre, sigue en datos/ y salida/).
+IDIOMA = os.environ.get("TECLADO_IDIOMA", "es")
+_BASE = os.path.dirname(os.path.abspath(__file__))
+_SUF = "" if IDIOMA == "es" else "_" + IDIOMA
+DATOS = os.path.join(_BASE, "datos" + _SUF)
+SALIDA = os.path.join(_BASE, "salida" + _SUF)
+VOCAB = f"vocab_{IDIOMA}.tsv"
+MODELO = f"modelo_{IDIOMA}.bin"
 
 SPECIALS = ["<pad>", "<unk>", "<eos>", "<num>"]
 PUNCT = [".", ",", ";", ":", "?", "!", "¿", "¡", "(", ")", '"']

@@ -12,15 +12,16 @@ import sys
 
 import numpy as np
 
-from comun import EOS, FIRST_WORD_ID, NUM, UNK, read_model, read_vocab, tokenize
+from comun import (EOS, FIRST_WORD_ID, MODELO, NUM, SALIDA, UNK, VOCAB, read_model,
+                   read_vocab, tokenize)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
 class Modelo:
     def __init__(self, carpeta):
-        self.cfg, self.w = read_model(os.path.join(carpeta, "modelo_es.bin"))
-        self.words, self.display, self.freq = read_vocab(os.path.join(carpeta, "vocab_es.tsv"))
+        self.cfg, self.w = read_model(os.path.join(carpeta, MODELO))
+        self.words, self.display, self.freq = read_vocab(os.path.join(carpeta, VOCAB))
         self.stoi = {w: i for i, w in enumerate(self.words)}
 
     # ---------------------------------------------------------- red neuronal
@@ -111,7 +112,7 @@ DEMO = ["Hola, ¿qué tal ", "Mañana por la ", "Te llamo cuando ", "No sé si p
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--carpeta", default=os.path.join(BASE, "salida"))
+    ap.add_argument("--carpeta", default=SALIDA)
     ap.add_argument("--demo", action="store_true")
     args = ap.parse_args()
     m = Modelo(args.carpeta)
