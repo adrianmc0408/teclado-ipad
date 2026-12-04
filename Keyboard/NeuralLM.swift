@@ -10,10 +10,13 @@ final class NeuralLM {
     private let data: Data
 
     private struct Q8 { let rows: Int; let cols: Int; let scaleOff: Int; let dataOff: Int }
+    /// Matriz int8 que se queda en el fichero mapeado (no gasta memoria del teclado,
+    /// que tiene un límite muy estricto) más su escala por fila.
+    private struct QMat { let q: Q8; let scales: [Float] }
     private struct Layer {
-        var ln1g: [Float], ln1b: [Float], qkvW: [Float], qkvB: [Float]
-        var projW: [Float], projB: [Float], ln2g: [Float], ln2b: [Float]
-        var fc1W: [Float], fc1B: [Float], fc2W: [Float], fc2B: [Float]
+        var ln1g: [Float], ln1b: [Float], qkvW: QMat, qkvB: [Float]
+        var projW: QMat, projB: [Float], ln2g: [Float], ln2b: [Float]
+        var fc1W: QMat, fc1B: [Float], fc2W: QMat, fc2B: [Float]
     }
 
     private let tok: Q8              // embedding (se queda en int8, mapeado del fichero)
@@ -70,9 +73,9 @@ final class NeuralLM {
             guard let (o, n) = f32[name] else { return [] }
             return NeuralLM.readFloats(d, o, n)
         }
-        func mat(_ name: String) -> [Float] {
-            guard let q = q8[name] else { return [] }
-            return NeuralLM.dequant(d, q.rows, q.cols, q.scaleOff, q.dataOff)
+        func mat(_ name: String) -> QMat {
+            let q = q8[name] ?? Q8(rows: 0, cols: 0, scaleOff: 0, dataOff: 0)
+            return QMat(q: q, scales: NeuralLM.readFloats(d, q.scaleOff, q.rows))
         }
 
         tok = Q8(rows: tokQ.rows, cols: tokQ.cols, scaleOff: tokQ.scaleOff, dataOff: tokQ.dataOff)
@@ -92,7 +95,9 @@ final class NeuralLM {
         L = built
         lnfG = floats("ln_f.weight")
         lnfB = floats("ln_f.bias")
-        guard vocab > 0, dim > 0, L.count == layers, lnfG.count == dim else { return nil }
+        guard vocab > 0, dim > 0, L.count == layers, lnfG.count == dim,
+              L.allSatisfy({ $0.qkvW.q.rows == 3 * dim && $0.qkvW.q.cols == dim && $0.fc2W.q.cols == 4 * dim }),
+              pos.count >= ctx * dim, tokQ.rows == vocab, tokQ.cols == dim else { return nil }
         kCache = Array(repeating: [], count: layers)
         vCache = Array(repeating: [], count: layers)
     }
@@ -130,8 +135,34 @@ final class NeuralLM {
 
     // MARK: operaciones
 
+    /// y = W·x + b con W en int8: se convierte a float por bloques de filas al vuelo.
+    private var qbuf = [Float](repeating: 0, count: 256 * 1024)
+    private func linear(_ W: QMat, _ b: [Float], _ x: [Float], out: Int, inp: Int) -> [Float] {
+        var y = [Float](repeating: 0, count: out)
+        let rowsPerChunk = max(1, qbuf.count / inp)
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let base = raw.baseAddress!.advanced(by: W.q.dataOff).assumingMemoryBound(to: Int8.self)
+            var r0 = 0
+            while r0 < out {
+                let n = min(rowsPerChunk, out - r0)
+                qbuf.withUnsafeMutableBufferPointer { bp in
+                    vDSP_vflt8(base + r0 * inp, 1, bp.baseAddress!, 1, vDSP_Length(n * inp))
+                    x.withUnsafeBufferPointer { xp in
+                        y.withUnsafeMutableBufferPointer { yp in
+                            vDSP_mmul(bp.baseAddress!, 1, xp.baseAddress!, 1, yp.baseAddress! + r0, 1,
+                                      vDSP_Length(n), 1, vDSP_Length(inp))
+                        }
+                    }
+                }
+                r0 += n
+            }
+        }
+        y = vDSP.multiply(y, W.scales)
+        return vDSP.add(y, b)
+    }
+
     /// y = W·x + b, con W de forma [out × inp] en filas.
-    private func linear(_ W: [Float], _ b: [Float], _ x: [Float], out: Int, inp: Int) -> [Float] {
+    private func linearF(_ W: [Float], _ b: [Float], _ x: [Float], out: Int, inp: Int) -> [Float] {
         var y = [Float](repeating: 0, count: out)
         W.withUnsafeBufferPointer { w in
             x.withUnsafeBufferPointer { xp in

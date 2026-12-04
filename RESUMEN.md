@@ -1,0 +1,97 @@
+# Teclado Dividido para iPad: resumen para continuar
+
+> Estado a 4 de diciembre de 2026. Este fichero está pensado para retomar el proyecto en
+> otra conversación con Claude (o en otro ordenador) sin perder contexto.
+
+## Qué es
+
+App de teclado para el **iPad Pro M5 de 11"** de Adrián (iPadOS 26/27). Ese modelo no tiene
+teclado dividido de serie, y la idea es tener **una copia del teclado de Apple** con modo dividido.
+Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitHub Actions.
+
+- Repo público: https://github.com/adrianmc0408/teclado-ipad
+- Cada push a `main` compila en GitHub Actions (macOS, gratis por ser público) y publica una
+  **IPA sin firmar** en Releases (`v1.0.N`).
+- Se instala con **atvloadly** (servidor Linux de Adrián, Apple ID gratuita, renueva sola cada 7 días).
+  También vale Sideloadly. No hay cuenta de Apple Developer de pago.
+- Después: Ajustes › General › Teclado › Teclados › Añadir › «Teclado Dividido», y activar
+  «Permitir acceso total» (sonido, vibración).
+
+## Estructura
+
+| Ruta | Qué hay |
+|---|---|
+| `project.yml` | Proyecto XcodeGen: app `TecladoDividido` + extensión `TecladoKeyboard` (iOS 17+, solo iPad, Swift 5) |
+| `App/` | App contenedora (SwiftUI): instrucciones, gestos, campo de prueba e icono (`Assets.xcassets`) |
+| `Keyboard/KeyboardViewController.swift` | Lógica de texto: insertar, autocorrección y deshacer, doble espacio = punto, mayúsculas automáticas, claro/oscuro, alto del teclado |
+| `Keyboard/KeyboardView.swift` | Colocación de teclas, toques, zonas dinámicas, deslizar (flicks), acentos, trackpad, gestos de dos dedos, animación dividir/juntar, medidas |
+| `Keyboard/KeyCapView.swift` | Dibujo de cada tecla y colores (dinámicos claro/oscuro), ventana de acentos |
+| `Keyboard/Layout.swift` | Distribuciones (completo y dividido; letras, .?123, #+=), carácter al deslizar, acentos |
+| `Keyboard/TextEngine.swift` | Sugerencias, autocorrección, probabilidad de cada letra, aprendizaje del usuario |
+| `Keyboard/NeuralLM.swift` | Inferencia del modelo de idioma (int8 mapeado del fichero, Accelerate) |
+| `Keyboard/Lexicon.swift`, `Tokenizer.swift`, `TouchModel.swift` | Vocabulario, tokenizador (idéntico al de Python) y desvío aprendido del dedo en cada tecla |
+| `Keyboard/Resources/` | `modelo_es.bin` y `vocab_es.tsv` (el modelo que lleva la app) |
+| `modelo/` | Entrenamiento en Python/PyTorch (ver abajo) |
+| `.github/workflows/compilar.yml` | XcodeGen → xcodebuild sin firmar → comprueba que la app no está vacía → IPA → Release |
+
+## Funciones hechas
+
+- Aspecto de **iPadOS 26** medido en capturas reales del teclado de Apple (iPad Pro 11"):
+  - vertical: tecla 57,5 × 55,5 pt, huecos 10/9, márgenes 9, radio 10;
+  - horizontal: 83,5 × 74 pt, huecos 14/12, márgenes 15, radio 12;
+  - fila 1 = tab + 10 letras + borrar (12,3 anchos de tecla).
+  - Todas las teclas del mismo color y sin sombra: oscuro #434343 con símbolo gris #7B7B7B; claro blanco con gris #949597.
+  - Símbolo gris al 26 % del alto y letra al 69 %. Iconos de las teclas especiales abajo a la izquierda o a la derecha.
+- **Dividido** con las proporciones del dividido clásico de Apple: tecla 55 pt en vertical y 57 pt en horizontal, alto = 1,06 × ancho; incluye **teclas fantasma** en el borde del hueco.
+- **Dividir/juntar con dos dedos** siguiendo los dedos. Cada tecla se interpola entre los dos modos, la barra espaciadora se parte en dos y el alto del teclado cambia a la vez. Al soltar, muelle hacia el modo más cercano. La tecla que ocupa el sitio del micrófono hace lo mismo.
+- **Deslizar hacia abajo** en una tecla escribe el carácter gris (números y símbolos), como en el iPad.
+- Barra espaciadora o **dos dedos como trackpad**, **acentos** con pulsación larga, bloqueo de mayúsculas, tabulador, borrado acelerado (después borra palabras enteras).
+- **Autocorrección**: usa el corrector del sistema (`UITextChecker` en español), la distancia a las teclas donde tocaste y el modelo de idioma. Se deshace pulsando borrar justo después, y entonces aprende la palabra.
+- **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla.
+- **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
+- El botón de pegar lo pone iPadOS en su barra (deshacer/rehacer/pegar), que aparece sobre cualquier teclado de terceros y no se puede quitar. La barra de sugerencias propia va debajo, con 44 pt de alto.
+
+## Lo que Apple no permite (decidido, no insistir)
+
+- Usar el **motor predictivo y de autocorrección del teclado de Apple**. No hay API para terceros.
+- Leer **códigos de SMS (OTP)**: solo los ve el teclado del sistema. Adrián lo descarta.
+- **Dictado**, campos de contraseña y teclados de teléfono (iOS pone ahí el teclado del sistema).
+- El teclado no puede flotar ni despegarse del borde de abajo.
+- Límite de memoria de la extensión de unos 48 MB: el modelo va en int8 y mapeado del fichero.
+
+## Modelo de idioma (`modelo/`)
+
+- Transformer pequeño propio: 11,4 M parámetros, dim 256, 4 capas, 4 cabezas, contexto de 64 tokens y vocabulario de 32.000 palabras. Exportado a int8 ocupa 11,6 MB (formato `TKLM`, ver `comun.py`).
+- Datos: FineWeb-2 español, quedándose con **todas las páginas .es/.cat/.eus/.gal y el 20 % del resto**, para que sea español de España (vosotros, móvil, ordenador…). Son 150 M de tokens.
+- Scripts:
+  - `entrenar.bat` instala el entorno (Python + PyTorch CUDA), prepara los datos si no están, entrena y abre `progreso.html`, una página con gráficas en vivo.
+  - `preparar_datos.py`, `entrenar.py`, `probar.py`. `probar.py` hace la inferencia de referencia en numpy, la que replica `NeuralLM.swift`.
+- **Primer entrenamiento** (portátil, RTX 4060, 60 min): pérdida 4,70; acierta la siguiente palabra a la primera el 15,3 % de las veces y entre 3 sugerencias el 27,3 %. **Fue muy lento** (5.000 tokens/s): con un lote de 256 no cabía en los 8 GB de VRAM y Windows usó la RAM del sistema. Solo vio un 10 % de los datos. **Ya está corregido** (lote 64 por defecto; la ventana muestra la VRAM usada).
+- Este primer modelo **ya va dentro de la app** desde la versión siguiente a v1.0.11.
+
+### Continuar el entrenamiento en otro PC (p. ej. el sobremesa con RTX 4080)
+
+1. Clonar el repo, o descargar el ZIP desde GitHub.
+2. Doble clic en `modelo\descargar_datos.bat`: baja de la Release `datos-entrenamiento`
+   los datos preparados (≈300 MB), el vocabulario y el punto de guardado (`checkpoint.pt`).
+3. En una ventana de comandos, dentro de `modelo`:
+   ```
+   entrenar.bat --seguir --minutos 90 --batch 128
+   ```
+   (`--seguir` continúa desde `checkpoint.pt` con un lr más bajo; con 16 GB de la 4080 cabe un lote de 128).
+4. Al terminar, copiar `modelo\salida\modelo_es.bin` y `modelo\salida\vocab_es.tsv` a
+   `Keyboard\Resources\`, hacer commit y push. GitHub compila una IPA nueva con el modelo.
+
+## Cómo trabaja Claude en este proyecto
+
+- Adrián prefiere que Claude haga las cosas él mismo, pidiendo permiso antes. Sus ficheros van en `D:\Claude\<tema>`.
+- En el chat, Claude solo puede usar un ordenador a la vez (el que tiene la app de escritorio enlazada con una carpeta). No puede abrir programas de Windows: los `.bat` los lanza Adrián.
+- Push a GitHub: en la sesión anterior se hizo con `gh` dentro de la máquina virtual del ordenador enlazado, iniciando sesión con el **código de dispositivo** de GitHub (cuenta personal **adrianmc0408**, no la del trabajo).
+- Para medir el aspecto del teclado de Apple: capturas de pantalla del iPad (2× = píxeles/2 en puntos) y medición con PIL/scipy.
+
+## Ideas pendientes
+
+- Seguir entrenando el modelo (ver arriba) y meter el nuevo en la app.
+- Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
+- Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
+  más idiomas.

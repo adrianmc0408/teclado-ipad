@@ -23,3 +23,5 @@ Después: Ajustes › General › Teclado › Teclados › Añadir teclado › T
 
 `modelo/` contiene el entrenamiento (PyTorch, GPU NVIDIA). En Windows: doble clic en `modelo/entrenar.bat`.
 Al terminar, copiar `modelo/salida/modelo_es.bin` y `modelo/salida/vocab_es.tsv` a `Keyboard/Resources/`.
+
+Estado del proyecto y cómo continuar: [RESUMEN.md](RESUMEN.md)

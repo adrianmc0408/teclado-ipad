@@ -150,11 +150,15 @@ def main():
     ap.add_argument("--capas", type=int, default=4)
     ap.add_argument("--cabezas", type=int, default=4)
     ap.add_argument("--ctx", type=int, default=64)
-    ap.add_argument("--batch", type=int, default=256)
-    ap.add_argument("--lr", type=float, default=1.5e-3)
+    # 64 secuencias x 64 tokens: con 32.000 palabras de vocabulario, lotes mayores no caben
+    # en los 8 GB de la 4060 y Windows tira de la RAM del sistema (100 veces más lento)
+    ap.add_argument("--batch", type=int, default=64)
+    ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--seguir", action="store_true", help="continuar desde checkpoint.pt")
     ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
+    if args.lr is None:
+        args.lr = 6e-4 if args.seguir else 1.5e-3
 
     device = "cuda" if torch.cuda.is_available() and not args.cpu else "cpu"
     if device == "cuda":
@@ -206,7 +210,7 @@ def main():
         x, y = batch(train, args.batch, args.ctx, device)
         with amp:
             logits = model(x)
-        loss = F.cross_entropy(logits.float().view(-1, vocab), y.view(-1))
+            loss = F.cross_entropy(logits.view(-1, vocab), y.view(-1))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -217,7 +221,8 @@ def main():
             next_eval = el + max(20.0, budget / 90)
             vl, a1, a3 = evaluate(model, val, args, device, amp)
             tok_s = step * args.batch * args.ctx / max(el, 1e-6)
-            print(f"[{el/60:5.1f}/{args.minutos:.0f} min] paso {step:6d}  "
+            mem = torch.cuda.max_memory_allocated() / 1e9 if device == "cuda" else 0
+            print(f"[{el/60:5.1f}/{args.minutos:.0f} min] paso {step:6d}  VRAM {mem:.1f} GB  "
                   f"pérdida {vl:.3f}  perplejidad {math.exp(vl):6.1f}  "
                   f"acierta 1ª sugerencia {a1*100:4.1f}%  en 3 sugerencias {a3*100:4.1f}%  "
                   f"({tok_s/1e3:.0f}k tok/s)", flush=True)
