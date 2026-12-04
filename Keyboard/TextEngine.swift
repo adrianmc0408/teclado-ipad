@@ -973,6 +973,37 @@ final class TextEngine {
         return top.sorted { $0.0 > $1.0 }.prefix(3).map { $0.1 }
     }
 
+    /// Lo probable que es cada palabra sin contexto (para la búsqueda de emojis; en `queue`).
+    private var emojiPrior: [Float]?
+
+    /// Busca emojis con el modelo, que no sabe sus nombres pero sí qué emoji va detrás de
+    /// cada frase (lo aprendió de tuits): «finde» → 🤙 🍻, «resaca» → 😣 🥴, «cumple» → 🎂 🥳.
+    /// Se divide por lo probable que es cada emoji sin contexto (elevado a 0,5) para que no
+    /// salgan siempre 😂 ❤️ 😍 (modelo/probar_busqueda_emojis.py). Solo con palabras enteras
+    /// que conoce; `completion` va en el hilo principal.
+    func searchEmojis(_ query: String, completion: @escaping ([String]) -> Void) {
+        let toks = Tok.tokenize(query)
+        guard let l = langs.first(where: { $0.code == "es" }), let m = l.lm, !toks.isEmpty,
+              toks.allSatisfy({ l.lexicon.index[$0] != nil }) else {
+            DispatchQueue.main.async { completion([]) }
+            return
+        }
+        let lex = l.lexicon
+        let end = min(lex.words.count, m.vocab)
+        guard lex.firstEmojiId < end else { DispatchQueue.main.async { completion([]) }; return }
+        let ids = TextEngine.ids(toks, l)
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let prior = self.emojiPrior ?? m.nextProbs([])
+            self.emojiPrior = prior
+            let p = m.nextProbs(ids)
+            var s: [(Float, Int)] = []
+            for i in lex.firstEmojiId..<end { s.append((log(p[i] + 1e-12) - 0.5 * log(prior[i] + 1e-12), i)) }
+            let top = s.sorted { $0.0 > $1.0 }.prefix(8).map { lex.display[$0.1] }
+            DispatchQueue.main.async { completion(top) }
+        }
+    }
+
     /// Si es una palabra que ha aprendido de ti (o que pediste no corregir).
     func canForget(_ word: String) -> Bool {
         let low = word.lowercased()

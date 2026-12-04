@@ -80,7 +80,7 @@ struct ContentView: View {
                     Label("Mantén pulsada una letra para ver los acentos", systemImage: "character")
                     Label("Borra justo después de una autocorrección para deshacerla", systemImage: "delete.left")
                     Label("Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti", systemImage: "hand.tap")
-                    Label("Toca 🙂 a la izquierda de la barra para los emojis; «ABC» vuelve a las letras", systemImage: "face.smiling")
+                    Label("Toca 🙂 a la izquierda de la barra para los emojis; «ABC» vuelve a las letras y la lupa los busca", systemImage: "face.smiling")
                 }
                 Section("Prueba") {
                     TextEditor(text: $prueba)

@@ -74,9 +74,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onPaste = { [weak self] in self?.paste() }
         bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
         bar.onEmojiLongPress = { [weak self] in self?.showFieldInfo() }
+        bar.onSearchPick = { [weak self] e in self?.insertEmoji(e) }
+        bar.onSearchClose = { [weak self] in self?.endEmojiSearch(backToPanel: true) }
         bar.onLongPress = { [weak self] s in self?.offerForget(s) }
         // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
-        DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀") }
+        DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀"); Emojis.prepararBusqueda() }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
         // nombres de tus contactos y tus sustituciones de texto (lo único del iPad que
         // iPadOS deja leer a un teclado; lo que aprendió el de Apple es privado)
@@ -95,6 +97,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             kb.split = defaults.bool(forKey: "dividido")
         }
         lastKeyboardType = nil
+        emojiQuery = nil
         hideEmojiPanel()
         updateAppearance()
         updateShift()
@@ -322,6 +325,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func refreshSuggestionsNow() {
+        if emojiQuery != nil { showEmojiSearch(); return }
         let word = currentWord()
         // el contexto se pone siempre: de él salen las zonas dinámicas
         engine.setContext(String(before.dropLast(word.count)))
@@ -465,6 +469,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: KeyboardViewDelegate
 
     func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?) {
+        if emojiQuery != nil { emojiQuery! += text.lowercased(); showEmojiSearch(); return }
         lastSpace = 0
         let movedSpace = autoSpace && [".", ",", "?", "!", ";", ":", ")"].contains(text) && before.hasSuffix(" ")
         autoSpace = false
@@ -497,6 +502,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbSpace() {
+        if let q = emojiQuery {
+            if !q.isEmpty && !q.hasSuffix(" ") { emojiQuery = q + " " }
+            showEmojiSearch()
+            return
+        }
         autoSpace = false
         let now = CACurrentMediaTime()
         let b = before
@@ -518,6 +528,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbEnter() {
+        if emojiQuery != nil { endEmojiSearch(backToPanel: false); return }
         autoSpace = false
         applyAutocorrect(suffix: "\n")
         proxy.insertText("\n")
@@ -528,6 +539,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbDelete(repeatCount: Int) {
+        if var q = emojiQuery {
+            if q.isEmpty {
+                if repeatCount == 0 { endEmojiSearch(backToPanel: true) }
+            } else {
+                if repeatCount > 14 { q = "" } else { q.removeLast() }
+                emojiQuery = q
+                showEmojiSearch()
+            }
+            return
+        }
         autoSpace = false
         lastSpace = 0
         if repeatCount == 0, let lc = lastCorrection, before.hasSuffix(lc.corrected + lc.suffix) {
@@ -601,7 +622,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbLetterProbabilities() -> [String: Float] {
-        guard kb.layer_ == .letters else { return [:] }
+        guard kb.layer_ == .letters, emojiQuery == nil else { return [:] }
         return engine.letterProbabilities(prefix: currentWord())
     }
 
@@ -818,6 +839,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             p.onInsert = { [weak self] e in self?.insertEmoji(e) }
             p.onDelete = { [weak self] in self?.emojiDelete() }
             p.onClose = { [weak self] in self?.hideEmojiPanel() }
+            p.onSearch = { [weak self] in self?.startEmojiSearch() }
             emojiPanel = p
         }
         p.reload()
@@ -831,6 +853,54 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.isHidden = false
         updateShift()
         refreshSuggestions()
+    }
+
+    // MARK: buscar emojis
+
+    /// Lo que se busca (nil si no se busca). Mientras, las letras escriben aquí y no en el
+    /// campo, y la barra enseña lo buscado y los resultados, como en el iPhone.
+    private var emojiQuery: String?
+    /// Lo que ha encontrado la IA para una búsqueda (llega un poco después).
+    private var emojiAI: (query: String, found: [String]) = ("", [])
+
+    private func startEmojiSearch() {
+        emojiQuery = ""
+        emojiAI = ("", [])
+        emojiPanel?.isHidden = true
+        kb.isHidden = false
+        if kb.shift == .on { kb.shift = .off }
+        showEmojiSearch()
+    }
+
+    private func endEmojiSearch(backToPanel: Bool) {
+        guard emojiQuery != nil else { return }
+        emojiQuery = nil
+        bar.set([])
+        if backToPanel {
+            showEmojiPanel()
+        } else {
+            updateShift()
+            refreshSuggestions()
+        }
+    }
+
+    /// Resultados: por palabras («pizz» → 🍕, en español, en inglés o el país de una bandera)
+    /// y luego lo que encuentra la IA («finde» → 🤙 🍻). Sin nada escrito, los recientes.
+    private func showEmojiSearch() {
+        guard let q = emojiQuery else { return }
+        let t = q.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty {
+            bar.setSearch(q, results: Emojis.recientes)
+            return
+        }
+        bar.setSearch(q, results: Emojis.unir([Emojis.buscar(t), emojiAI.query == t ? emojiAI.found : []]))
+        guard emojiAI.query != t else { return }
+        emojiAI = (t, [])
+        engine.searchEmojis(t) { [weak self] found in
+            guard let self = self, self.emojiAI.query == t else { return }
+            self.emojiAI = (t, found)
+            if self.emojiQuery?.trimmingCharacters(in: .whitespaces) == t { self.showEmojiSearch() }
+        }
     }
 
     private func insertEmoji(_ e: String) {

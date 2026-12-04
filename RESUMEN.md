@@ -86,6 +86,16 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     clave y los tuyos salen si llevas 2 o más en esa huella, si la tecla de intro es «Enviar» o si ya hay un emoji en
     el texto (`emojisHere`); los del modelo, siempre. Mantener pulsado 🙂 enseña la huella y si salen emojis
     (`showFieldInfo`; con acceso completo lo copia).
+  - **Buscar emojis**: la lupa del panel. Las letras escriben en la búsqueda (no en el campo) y la barra enseña lo
+    buscado y los resultados (se desplazan; tocar uno lo escribe y sigue buscando; ✕ o borrar sin nada vuelven al
+    panel, intro a las letras). Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
+    al revés (1.215 de los 1.923 emojis tienen alguna), el nombre de Unicode en inglés que da el iPad
+    (`applyingTransform(.toUnicodeName)`: «pizza», «beer») y en las banderas el país con `Locale` («españa»,
+    «spain»); cada palabra buscada vale como principio de una del emoji y salen los que encajan con más. (2) Con la
+    IA (`TextEngine.searchEmojis`, solo con palabras enteras que conoce): lo buscado como frase y los emojis más
+    probables detrás, divididos por su probabilidad sin contexto elevada a 0,5 para que no salgan siempre 😂 ❤️
+    (`modelo/probar_busqueda_emojis.py`: «cumple» → 🎂 🥳 🎊, «finde» → 🤙 🍻, «resaca» → 😣 🥴, «asco» → 🤢 🤮; solo
+    los 307 emojis del modelo). Primero los de palabras y luego los de la IA (`Emojis.unir`).
   - Panel con el botón 🙂 a la izquierda de la barra: ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 8 categorías como las de Apple; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
   - **Todos los emojis de Unicode** (`Keyboard/Resources/emojis.tsv`, 1.923 emojis y 1.660 variantes de tono, Unicode 18.0), generados con `modelo/generar_emojis.py` desde `emoji-test.txt` de unicode.org (para actualizar: descargar el nuevo y volver a ejecutarlo). Orden de Unicode, que es el que sigue Apple; caras y personas juntas y actividades antes que viajes, como en el de Apple.
   - Solo se enseña lo que el iPad sabe dibujar: hasta la versión de emoji que trae seguro su iPadOS (17.0: 15.0, 17.4: 15.1, 18.4: 16.0) y los más nuevos si la fuente `AppleColorEmoji` los dibuja como un solo dibujo (`Emojis.dibujable`, CoreText).

@@ -16,6 +16,16 @@ final class SuggestionBar: UIView {
     private let pasteButton = UIButton(type: .system)
     private let emojiButton = UIButton(type: .system)
     private var items: [Suggestion] = []
+
+    // búsqueda de emojis: la barra enseña lo buscado y los resultados
+    var onSearchPick: ((String) -> Void)?
+    var onSearchClose: (() -> Void)?
+    private(set) var searching = false
+    private let searchField = UILabel()
+    private let searchClose = UIButton(type: .system)
+    private let searchScroll = UIScrollView()
+    private let searchEmpty = UILabel()
+    private var searchButtons: [UIButton] = []
     var theme = Theme(dark: false) { didSet { apply() } }
     var showsPaste = false { didSet { if oldValue != showsPaste { setNeedsLayout() } } }
     var showsEmoji = true { didSet { if oldValue != showsEmoji { setNeedsLayout() } } }
@@ -55,6 +65,51 @@ final class SuggestionBar: UIView {
         elp.minimumPressDuration = 0.6
         emojiButton.addGestureRecognizer(elp)
         addSubview(emojiButton)
+        searchField.layer.cornerRadius = 9
+        searchField.layer.cornerCurve = .continuous
+        searchField.clipsToBounds = true
+        searchField.font = .systemFont(ofSize: 17)
+        addSubview(searchField)
+        searchClose.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: cfg), for: .normal)
+        searchClose.addTarget(self, action: #selector(searchCloseTapped), for: .touchUpInside)
+        addSubview(searchClose)
+        searchScroll.showsHorizontalScrollIndicator = false
+        searchScroll.delaysContentTouches = false
+        addSubview(searchScroll)
+        searchEmpty.font = .systemFont(ofSize: 15)
+        searchScroll.addSubview(searchEmpty)
+        apply()
+    }
+
+    /// Modo búsqueda de emojis: lo que se busca a la izquierda y los resultados al lado (se
+    /// desplazan). `set(_:)` vuelve a las sugerencias.
+    func setSearch(_ query: String, results: [String]) {
+        searching = true
+        let t = NSMutableAttributedString()
+        let lupa = NSTextAttachment()
+        lupa.image = UIImage(systemName: "magnifyingglass")?.withTintColor(theme.secondaryText, renderingMode: .alwaysOriginal)
+        t.append(NSAttributedString(string: "  "))
+        t.append(NSAttributedString(attachment: lupa))
+        t.append(NSAttributedString(string: " "))
+        if query.isEmpty {
+            t.append(NSAttributedString(string: "Buscar emoji", attributes: [.foregroundColor: theme.secondaryText]))
+        } else {
+            t.append(NSAttributedString(string: query, attributes: [.foregroundColor: theme.barText]))
+        }
+        t.append(NSAttributedString(string: "|", attributes: [.foregroundColor: theme.accent]))
+        searchField.attributedText = t
+        searchField.lineBreakMode = .byTruncatingHead
+        searchButtons.forEach { $0.removeFromSuperview() }
+        searchButtons = results.prefix(60).map { e in
+            let b = UIButton(type: .custom)
+            b.setTitle(e, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 27)
+            b.addTarget(self, action: #selector(searchPicked(_:)), for: .touchUpInside)
+            searchScroll.addSubview(b)
+            return b
+        }
+        searchEmpty.text = results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty ? "Sin resultados" : nil
+        searchScroll.setContentOffset(.zero, animated: false)
         apply()
     }
 
@@ -62,10 +117,20 @@ final class SuggestionBar: UIView {
 
     func set(_ s: [Suggestion]) {
         items = s
+        searching = false
         apply()
     }
 
     private func apply() {
+        for v in [searchField, searchClose, searchScroll] as [UIView] { v.isHidden = !searching }
+        searchField.backgroundColor = theme.barHighlight
+        searchClose.tintColor = theme.secondaryText
+        searchEmpty.textColor = theme.secondaryText
+        if searching {
+            ((buttons as [UIView]) + separators + [pasteButton, emojiButton]).forEach { $0.isHidden = true }
+            setNeedsLayout()
+            return
+        }
         for (i, b) in buttons.enumerated() {
             if i < items.count {
                 let it = items[i]
@@ -88,6 +153,19 @@ final class SuggestionBar: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let b = bounds
+        if searching {
+            let fw = min(260, b.width * 0.3)
+            searchField.frame = CGRect(x: 10, y: 6, width: fw, height: b.height - 12)
+            searchClose.frame = CGRect(x: b.width - 52, y: 0, width: 48, height: b.height)
+            searchScroll.frame = CGRect(x: fw + 18, y: 0, width: b.width - fw - 18 - 56, height: b.height)
+            let bw: CGFloat = 46
+            for (i, btn) in searchButtons.enumerated() {
+                btn.frame = CGRect(x: CGFloat(i) * bw, y: 2, width: bw, height: b.height - 4)
+            }
+            searchEmpty.frame = CGRect(x: 8, y: 0, width: 200, height: b.height)
+            searchScroll.contentSize = CGSize(width: CGFloat(searchButtons.count) * bw, height: b.height)
+            return
+        }
         let side: CGFloat = showsPaste || showsEmoji ? 56 : 0
         pasteButton.isHidden = !showsPaste
         pasteButton.frame = CGRect(x: 4, y: 0, width: side, height: b.height)
@@ -125,6 +203,12 @@ final class SuggestionBar: UIView {
     }
 
     @objc private func pasteTapped() { onPaste?() }
+
+    @objc private func searchPicked(_ b: UIButton) {
+        if let e = b.title(for: .normal) { onSearchPick?(e) }
+    }
+
+    @objc private func searchCloseTapped() { onSearchClose?() }
 
     @objc private func emojiTapped() { onEmoji?() }
 

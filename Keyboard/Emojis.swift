@@ -27,7 +27,14 @@ enum Emojis {
         return d
     }()
 
-    static func item(_ e: String) -> Item? { porForma[e] }
+    /// La forma que usa el modelo (sin tono ni FE0F, `Tok.emojiKey`) → su emoji.
+    private static let porClave: [String: Item] = {
+        var d: [String: Item] = [:]
+        for c in categorias { for it in c.items { d[Tok.emojiKey(it.base)] = d[Tok.emojiKey(it.base)] ?? it } }
+        return d
+    }()
+
+    static func item(_ e: String) -> Item? { porForma[e] ?? porClave[Tok.emojiKey(e)] }
 
     private static func cargar() -> [(icono: String, items: [Item])] {
         guard let url = Bundle(for: TextEngine.self).url(forResource: "emojis", withExtension: "tsv"),
@@ -204,6 +211,89 @@ enum Emojis {
         var d = tuyos
         guard d.removeValue(forKey: plegar(palabra)) != nil else { return }
         Store.defaults.set(d, forKey: tuyosKey)
+    }
+
+    // MARK: buscar
+
+    /// Las palabras de cada emoji para buscarlo: las palabras clave en español que ya usa la
+    /// barra (`emojis_palabras.tsv`, al revés: «cerveza» → 🍺 da 🍺 → «cerveza»), su nombre de
+    /// Unicode en inglés (lo da el propio iPad: «pizza», «face with tears of joy») y en las
+    /// banderas, el país en español y en inglés («espana», «spain»). Todo plegado.
+    private static let indice: [(base: String, es: Set<String>, en: Set<String>)] = {
+        var es: [String: Set<String>] = [:]
+        for (w, l) in porPalabra {
+            for e in l { es[item(e)?.base ?? e, default: []].insert(w) }
+        }
+        let paisES = Locale(identifier: "es_ES"), paisEN = Locale(identifier: "en_US")
+        var out: [(base: String, es: Set<String>, en: Set<String>)] = []
+        for c in categorias {
+            for it in c.items {
+                var esw = es[it.base] ?? []
+                var en = Set(palabras(it.base.applyingTransform(.toUnicodeName, reverse: false) ?? "")
+                    .filter { !ruidoNombre.contains($0) })
+                let r = it.base.unicodeScalars.compactMap { s -> Character? in
+                    (0x1F1E6...0x1F1FF).contains(s.value) ? Character(UnicodeScalar(s.value - 0x1F1E6 + 65)!) : nil
+                }
+                if r.count == 2 {
+                    let code = String(r)
+                    esw.formUnion(palabras(paisES.localizedString(forRegionCode: code) ?? ""))
+                    en = Set(palabras(paisEN.localizedString(forRegionCode: code) ?? "")).union(["flag", "bandera"])
+                    esw.insert("bandera")
+                }
+                out.append((it.base, esw, en))
+            }
+        }
+        return out
+    }()
+
+    /// Palabras de los nombres de Unicode que no dicen nada («\N{...}», selectores, uniones).
+    private static let ruidoNombre: Set<String> = ["n", "variation", "selector", "sixteen", "zero", "width",
+                                                   "joiner", "regional", "indicator", "symbol", "letter", "with",
+                                                   "and", "of", "the", "emoji", "modifier", "fitzpatrick", "type"]
+
+    private static func palabras(_ s: String) -> [String] {
+        plegar(s).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// Lee el índice de búsqueda (fuera del hilo principal, al arrancar).
+    static func prepararBusqueda() { _ = indice.count }
+
+    /// Busca emojis por palabras («pizz», «bandera esp», «beer»): una palabra buscada encaja
+    /// si es el principio de alguna del emoji. Salen los que encajan con más palabras de las
+    /// buscadas (todas, si hay alguno), primero los que coinciden en español y enteros. Con
+    /// tu tono de piel.
+    static func buscar(_ q: String) -> [String] {
+        let qs = palabras(q)
+        guard !qs.isEmpty, qs.joined().count >= 2 else { return [] }
+        var res: [(m: Int, p: Int, n: Int, base: String)] = []
+        for (n, e) in indice.enumerated() {
+            var p = 0, m = 0
+            for t in qs {
+                if e.es.contains(t) { p += 6 }
+                else if e.es.contains(where: { $0.hasPrefix(t) }) { p += 4 }
+                else if e.en.contains(t) { p += 3 }
+                else if e.en.contains(where: { $0.hasPrefix(t) }) { p += 1 }
+                else { continue }
+                m += 1
+            }
+            if m > 0 { res.append((m, p, n, e.base)) }
+        }
+        guard let best = res.map({ $0.m }).max() else { return [] }
+        return res.filter { $0.m == best }
+            .sorted { $0.p != $1.p ? $0.p > $1.p : $0.n < $1.n }.prefix(60).map { conTono($0.base) }
+    }
+
+    /// Une listas por orden, sin repetir (👍 y 👍🏽 son el mismo) y con tu tono.
+    static func unir(_ listas: [[String]]) -> [String] {
+        var out: [String] = []
+        var vistos = Set<String>()
+        for l in listas {
+            for e in l {
+                let base = item(e)?.base ?? e
+                if vistos.insert(base).inserted { out.append(conTono(base)) }
+            }
+        }
+        return out
     }
 
     // MARK: dónde pones emojis

@@ -8,11 +8,14 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
     var onInsert: ((String) -> Void)?
     var onDelete: (() -> Void)?
     var onClose: (() -> Void)?
+    /// La lupa: buscar un emoji escribiendo con las letras.
+    var onSearch: (() -> Void)?
 
     /// Cada sección: su pestaña, sus emojis y cómo se ve cada uno (con el tono elegido).
     private var sections: [(icono: String, items: [Emojis.Item], vista: [String])] = []
     private let collection: UICollectionView
     private let abc = UIButton(type: .system)
+    private let search = UIButton(type: .system)
     private let del = UIButton(type: .system)
     private var catButtons: [UIButton] = []
     private var deleteTimer: Timer?
@@ -55,6 +58,9 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         addSubview(abc)
 
         let cfg = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+        search.setImage(UIImage(systemName: "magnifyingglass", withConfiguration: cfg), for: .normal)
+        search.addTarget(self, action: #selector(searchTapped), for: .touchUpInside)
+        addSubview(search)
         del.setImage(UIImage(systemName: "delete.left", withConfiguration: cfg), for: .normal)
         del.addTarget(self, action: #selector(deleteDown), for: .touchDown)
         del.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -104,6 +110,7 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
 
     private func applyColors() {
         abc.tintColor = theme.text
+        search.tintColor = theme.text
         del.tintColor = theme.text
         tonePopup.backgroundColor = theme.popupBg
         for (i, b) in catButtons.enumerated() { b.tintColor = i == current ? theme.text : theme.secondaryText }
@@ -120,9 +127,10 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         if old != collection.bounds.size { collection.collectionViewLayout.invalidateLayout() }
         let y = b.height - EmojiPanel.stripH
         abc.frame = CGRect(x: 8, y: y, width: 64, height: EmojiPanel.stripH)
+        search.frame = CGRect(x: 76, y: y, width: 52, height: EmojiPanel.stripH)
         del.frame = CGRect(x: b.width - 72, y: y, width: 64, height: EmojiPanel.stripH)
         let n = CGFloat(max(1, catButtons.count))
-        let w = min(56, (b.width - 160) / n)
+        let w = min(56, (b.width - 280) / n)
         let x0 = (b.width - w * n) / 2
         for (i, c) in catButtons.enumerated() {
             c.frame = CGRect(x: x0 + CGFloat(i) * w, y: y, width: w, height: EmojiPanel.stripH)
@@ -167,6 +175,8 @@ final class EmojiPanel: UIView, UICollectionViewDataSource, UICollectionViewDele
         }
         if cur != current { current = cur; applyColors() }
     }
+
+    @objc private func searchTapped() { onSearch?() }
 
     @objc private func catTapped(_ b: UIButton) {
         guard b.tag < sections.count,
