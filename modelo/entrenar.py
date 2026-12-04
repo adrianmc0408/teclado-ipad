@@ -76,10 +76,11 @@ def load(name):
     return np.memmap(os.path.join(DATOS, name), dtype=np.uint16, mode="r")
 
 
-def load_train():
-    """tokens_train.bin más los que añade ampliar_datos.py (tokens_train_2.bin, ...)."""
+def load_train(prefijo="tokens_train"):
+    """tokens_train.bin más los que añade ampliar_datos.py (tokens_train_2.bin, ...).
+    Con --corpus tildes usa tokens_tildes*.bin (lo que deja filtrar_tildes.py)."""
     nombres = sorted(f for f in os.listdir(DATOS)
-                     if f.startswith("tokens_train") and f.endswith(".bin"))
+                     if f.startswith(prefijo) and f.endswith(".bin"))
     partes = [load(n) for n in nombres]
     if len(partes) > 1:
         print("Corpus:", ", ".join(f"{n} ({len(p)/1e6:.0f} M)" for n, p in zip(nombres, partes)))
@@ -163,6 +164,7 @@ def main():
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--seguir", action="store_true", help="continuar desde checkpoint.pt")
+    ap.add_argument("--corpus", default="", help="tildes: solo frases con tildes (filtrar_tildes.py)")
     ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
     if args.lr is None:
@@ -177,7 +179,10 @@ def main():
         print("AVISO: entrenando en CPU (será muy lento).")
         amp = torch.autocast("cpu", enabled=False)
 
-    train, val = load_train(), load("tokens_val.bin")
+    if args.corpus:
+        train, val = load_train(f"tokens_{args.corpus}"), load(f"tokens_val_{args.corpus}.bin")
+    else:
+        train, val = load_train(), load("tokens_val.bin")
     vocab = sum(1 for _ in open(os.path.join(DATOS, VOCAB), encoding="utf-8")) - 1
     cfg = {"vocab": vocab, "dim": args.dim, "layers": args.capas,
            "heads": args.cabezas, "ctx": args.ctx, "first_word_id": FIRST_WORD_ID,
