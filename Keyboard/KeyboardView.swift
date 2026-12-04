@@ -261,9 +261,11 @@ final class KeyboardView: UIView {
             return $0.frame.insetBy(dx: -$0.frame.width * 0.7, dy: -$0.frame.height * 0.6).contains(p)
         }
         if cands.isEmpty { return nil }
+        // fuerza de las zonas y núcleo según lo preciso que es tu dedo (TouchModel.zoneParams)
+        let zp = touchModel.zoneParams
         // núcleo: si el dedo cae claramente dentro de una tecla visible, es esa
         for k in cands where !k.ghost {
-            if k.frame.insetBy(dx: k.frame.width * 0.22, dy: k.frame.height * 0.2).contains(p) { return k }
+            if k.frame.insetBy(dx: k.frame.width * zp.coreX, dy: k.frame.height * zp.coreY).contains(p) { return k }
         }
         let probs = delegate?.kbLetterProbabilities() ?? [:]
         let uniform: Float = 1.0 / 27.0
@@ -279,7 +281,7 @@ final class KeyboardView: UIView {
             var score = -1.1 * (nx * nx + ny * ny)
             if k.def.isLetter, !probs.isEmpty {
                 let pr = max(probs[ch] ?? 0, 0.002)
-                score += 0.5 * CGFloat(log(pr / uniform))
+                score += zp.strength * CGFloat(log(pr / uniform))
             }
             if k.ghost { score -= 0.8 }
             if score > bestScore { bestScore = score; best = k }
