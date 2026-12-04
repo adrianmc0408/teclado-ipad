@@ -78,6 +78,16 @@ def load(name):
     return np.memmap(os.path.join(DATOS, name), dtype=np.uint16, mode="r")
 
 
+def load_train():
+    """tokens_train.bin más los que añade ampliar_datos.py (tokens_train_2.bin, ...)."""
+    nombres = sorted(f for f in os.listdir(DATOS)
+                     if f.startswith("tokens_train") and f.endswith(".bin"))
+    partes = [load(n) for n in nombres]
+    if len(partes) > 1:
+        print("Corpus:", ", ".join(f"{n} ({len(p)/1e6:.0f} M)" for n, p in zip(nombres, partes)))
+    return partes[0] if len(partes) == 1 else np.concatenate(partes)
+
+
 def batch(data, bs, ctx, device):
     ix = np.random.randint(0, len(data) - ctx - 1, bs)
     x = np.stack([data[i:i + ctx] for i in ix]).astype(np.int64)
@@ -169,7 +179,7 @@ def main():
         print("AVISO: entrenando en CPU (será muy lento).")
         amp = torch.autocast("cpu", enabled=False)
 
-    train, val = load("tokens_train.bin"), load("tokens_val.bin")
+    train, val = load_train(), load("tokens_val.bin")
     vocab = sum(1 for _ in open(os.path.join(DATOS, "vocab_es.tsv"), encoding="utf-8")) - 1
     cfg = {"vocab": vocab, "dim": args.dim, "layers": args.capas,
            "heads": args.cabezas, "ctx": args.ctx, "first_word_id": FIRST_WORD_ID,
