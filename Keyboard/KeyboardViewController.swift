@@ -307,10 +307,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbModeChanged(split: Bool) {
         defaults.set(split, forKey: "dividido")
-        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut]) {
-            self.updateHeight()
-            self.view.layoutIfNeeded()
-        }
+        updateHeight()
+    }
+
+    /// Alto intermedio mientras se divide o se junta (0 = completo, 1 = dividido).
+    func kbMorphHeight(_ progress: CGFloat) {
+        let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let hf = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: false)
+        let hs = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: true)
+        let target = (hf + (hs - hf) * progress).rounded()
+        if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }
 
     func kbLayerChanged() {

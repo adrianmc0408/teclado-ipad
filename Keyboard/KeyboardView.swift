@@ -11,6 +11,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbMoveCursor(_ offset: Int)
     func kbTrackpad(active: Bool)
     func kbModeChanged(split: Bool)
+    func kbMorphHeight(_ progress: CGFloat)
     func kbLayerChanged()
     func kbLetterProbabilities() -> [String: Float]
     func kbFeedback(_ kind: Int)    // 0 letra, 1 borrar, 2 modificador
@@ -82,6 +83,11 @@ final class KeyboardView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let mo = morph {
+            // el teclado ha cambiado de alto a mitad del gesto: recolocar desde abajo
+            setMorph(progress: mo.progress, resize: false)
+            return
+        }
         rebuild()
     }
 
@@ -573,7 +579,10 @@ final class KeyboardView: UIView {
             let v = KeyCapView(frame: (split ? (t ?? f)! : (f ?? t)!).frame)
             configure(v, for: ref, splitMode: t != nil)
             insertSubview(v, belowSubview: globeButton)
-            mo.items.append((v, (f ?? t)!.frame, (t ?? f)!.frame, f == nil ? 0 : 1, t == nil ? 0 : 1))
+            // posiciones guardadas respecto al borde de abajo, que es lo que no se mueve
+            let h = bounds.height
+            mo.items.append((v, (f ?? t)!.frame.offsetBy(dx: 0, dy: -h), (t ?? f)!.frame.offsetBy(dx: 0, dy: -h),
+                             f == nil ? 0 : 1, t == nil ? 0 : 1))
         }
         for (_, c) in caps { c.isHidden = true }
         globeButton.isHidden = true
@@ -581,12 +590,15 @@ final class KeyboardView: UIView {
         setMorph(progress: mo.progress)
     }
 
-    private func setMorph(progress p: CGFloat) {
+    private func setMorph(progress p: CGFloat, resize: Bool = true) {
         guard let mo = morph else { return }
         mo.progress = p
+        // el teclado crece o encoge a la vez que los dedos
+        if resize { delegate?.kbMorphHeight(p) }
+        let h = bounds.height
         for it in mo.items {
             let r = CGRect(x: it.from.minX + (it.to.minX - it.from.minX) * p,
-                           y: it.from.minY + (it.to.minY - it.from.minY) * p,
+                           y: h + it.from.minY + (it.to.minY - it.from.minY) * p,
                            width: it.from.width + (it.to.width - it.from.width) * p,
                            height: it.from.height + (it.to.height - it.from.height) * p)
             it.view.frame = r
