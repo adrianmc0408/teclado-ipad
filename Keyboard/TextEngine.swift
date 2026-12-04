@@ -7,83 +7,170 @@ struct Suggestion {
     var highlighted = false   // la que se aplicará al pulsar espacio
 }
 
+/// Un idioma: su vocabulario, su modelo neuronal y el corrector del sistema para él.
+final class Language {
+    let code: String
+    let lexicon: Lexicon
+    let checkerLang: String
+    var lm: NeuralLM?
+    /// Lo probable que es que estés escribiendo en este idioma (los de todos suman 1).
+    var weight: Float
+    var nextWord: [Float]?
+    var contextIds: [Int] = [-1]
+    var candPrefix: [UInt32]?
+    var cands: [Int] = []
+
+    init?(code: String, bundle: Bundle, weight: Float) {
+        let lex = Lexicon(bundle: bundle, name: "vocab_\(code)")
+        guard !lex.isEmpty || code == "es" else { return nil }
+        self.code = code
+        lexicon = lex
+        self.weight = weight
+        checkerLang = UITextChecker.availableLanguages.first { $0.hasPrefix(code) }
+            ?? (code == "es" ? "es_ES" : "en_US")
+    }
+}
+
 /// Predicción, autocorrección y probabilidades de letra para las zonas dinámicas.
+///
+/// Escribe en español y en inglés sin cambiar de idioma, como el teclado de Apple: con
+/// las últimas palabras se calcula en qué idioma vas (`Language.weight`) y cada
+/// sugerencia o corrección se pesa por él. Si falta el inglés en el paquete, funciona
+/// solo en español, igual que antes.
 final class TextEngine {
     static let shared = TextEngine()
 
-    let lexicon: Lexicon
+    let langs: [Language]
     let user = UserLexicon()
-    private var lm: NeuralLM?
     private let checker = UITextChecker()
-    private let lang: String
     private let queue = DispatchQueue(label: "teclado.modelo", qos: .userInitiated)
 
-    private var nextWord: [Float]?
-    private var contextIds: [Int] = [-1]
     private var version = 0
     var onUpdate: (() -> Void)?
 
-    private var candPrefix: [UInt32]?
-    private var cands: [Int] = []
     private var letterCache: (prefix: String, version: Int, probs: [String: Float])?
     private var userFolded: [String: [UInt32]] = [:]
 
-    var hasModel: Bool { lm != nil }
+    /// Por debajo de este peso un idioma no calcula su modelo neuronal (ahorra batería).
+    private static let minLMWeight: Float = 0.1
 
     private init() {
-        lexicon = Lexicon(bundle: Bundle(for: TextEngine.self))
-        lang = UITextChecker.availableLanguages.first { $0.hasPrefix("es") } ?? "es_ES"
-        let vocabCount = lexicon.words.count
-        if let url = Bundle(for: TextEngine.self).url(forResource: "modelo_es", withExtension: "bin") {
+        let bundle = Bundle(for: TextEngine.self)
+        let saved = UserDefaults.standard.array(forKey: "pesoIdiomas") as? [Double]
+        var ls: [Language] = []
+        for (n, code) in ["es", "en"].enumerated() {
+            let w = saved.flatMap { n < $0.count ? Float($0[n]) : nil } ?? (n == 0 ? 0.8 : 0.2)
+            if let l = Language(code: code, bundle: bundle, weight: w) { ls.append(l) }
+        }
+        langs = ls
+        normalizeWeights()
+        for l in langs {
+            let vocabCount = l.lexicon.words.count
+            guard let url = bundle.url(forResource: "modelo_\(l.code)", withExtension: "bin") else { continue }
             queue.async { [weak self] in
                 guard let m = NeuralLM(url: url), m.vocab == vocabCount else { return }
                 DispatchQueue.main.async {
-                    self?.lm = m
-                    self?.contextIds = [-1]
+                    l.lm = m
+                    l.contextIds = [-1]
                     self?.onUpdate?()
                 }
             }
         }
     }
 
+    /// El idioma en el que parece que escribes ahora.
+    private var dominant: Language { langs.max { $0.weight < $1.weight } ?? langs[0] }
+
+    private func normalizeWeights() {
+        let t = langs.reduce(0) { $0 + $1.weight }
+        guard t > 0 else { return }
+        for l in langs { l.weight /= t }
+    }
+
     // MARK: contexto
 
     /// Texto anterior al cursor, sin la palabra a medio escribir.
     func setContext(_ before: String) {
+        let changed = detectLanguage(before)
         let line = before.components(separatedBy: "\n").last ?? ""
-        let ids = Tok.tokenize(String(line.suffix(400))).map { t -> Int in
-            if t == "<num>" { return Tok.NUM }
-            return lexicon.index[t] ?? Tok.UNK
-        }
-        if ids == contextIds { return }
-        contextIds = ids
-        nextWord = nil
-        version += 1
-        guard let m = lm else { return }
-        queue.async { [weak self] in
-            let p = m.nextProbs(ids)
-            DispatchQueue.main.async {
-                guard let self = self, self.contextIds == ids else { return }
-                self.nextWord = p
-                self.version += 1
-                self.onUpdate?()
+        let toks = Tok.tokenize(String(line.suffix(400)))
+        for l in langs {
+            let ids = toks.map { t -> Int in
+                if t == "<num>" { return Tok.NUM }
+                return l.lexicon.index[t] ?? Tok.UNK
+            }
+            guard let m = l.lm, l.weight >= TextEngine.minLMWeight else {
+                if l.nextWord != nil || l.contextIds != [-1] {
+                    l.nextWord = nil
+                    l.contextIds = [-1]
+                    version += 1
+                }
+                continue
+            }
+            if ids == l.contextIds { continue }
+            l.contextIds = ids
+            l.nextWord = nil
+            version += 1
+            queue.async { [weak self] in
+                let p = m.nextProbs(ids)
+                DispatchQueue.main.async {
+                    guard let self = self, l.contextIds == ids else { return }
+                    l.nextWord = p
+                    self.version += 1
+                    self.onUpdate?()
+                }
             }
         }
+        if changed { version += 1 }
     }
 
-    private func wordProb(_ i: Int) -> Float {
-        let base = nextWord?[i] ?? lexicon.unigram[i]
-        let c = user.count(lexicon.words[i])
+    /// Calcula en qué idioma vas con las últimas palabras escritas: cada una vota según lo
+    /// frecuente que es en cada idioma («the» o «you» votan inglés; «de» o «que», español;
+    /// «a» o «me» casi no deciden). Las más recientes pesan más. Sin palabras (mensaje
+    /// nuevo) se mantiene el idioma de antes.
+    @discardableResult
+    private func detectLanguage(_ before: String) -> Bool {
+        guard langs.count > 1 else { return false }
+        let words = Tok.tokenize(String(before.suffix(300))).filter { $0.first?.isLetter == true }.suffix(12)
+        guard !words.isEmpty else { return false }
+        var score = [Float](repeating: 0, count: langs.count)
+        for (k, w) in words.enumerated() {
+            let recency = 0.5 + 0.5 * Float(k + 1) / Float(words.count)
+            for (j, l) in langs.enumerated() {
+                let p = l.lexicon.id(of: w).map { l.lexicon.unigram[$0] } ?? 0
+                score[j] += recency * log(max(p, 2e-7))
+            }
+        }
+        let mx = score.max() ?? 0
+        var w = score.map { exp(max($0 - mx, -30)) }
+        let t = w.reduce(0, +)
+        w = w.map { min(max($0 / t, 0.02), 0.98) }
+        let t2 = w.reduce(0, +)
+        var changed = false
+        for (j, l) in langs.enumerated() {
+            let nw = w[j] / t2
+            if abs(nw - l.weight) > 0.01 { changed = true }
+            l.weight = nw
+        }
+        if changed {
+            UserDefaults.standard.set(langs.map { Double($0.weight) }, forKey: "pesoIdiomas")
+        }
+        return changed
+    }
+
+    private func wordProb(_ l: Language, _ i: Int) -> Float {
+        let base = l.nextWord?[i] ?? l.lexicon.unigram[i]
+        let c = user.count(l.lexicon.words[i])
         return c > 0 ? base * (1 + Float(log1p(Double(c)))) + 1e-5 : base
     }
 
-    private func updateCands(_ pf: [UInt32]) {
-        if let cp = candPrefix, pf.starts(with: cp) {
-            if pf.count != cp.count { cands = cands.filter { lexicon.folded[$0].starts(with: pf) } }
+    private func updateCands(_ l: Language, _ pf: [UInt32]) {
+        if let cp = l.candPrefix, pf.starts(with: cp) {
+            if pf.count != cp.count { l.cands = l.cands.filter { l.lexicon.folded[$0].starts(with: pf) } }
         } else {
-            cands = (Tok.firstWordId..<lexicon.words.count).filter { lexicon.folded[$0].starts(with: pf) }
+            l.cands = (Tok.firstWordId..<l.lexicon.words.count).filter { l.lexicon.folded[$0].starts(with: pf) }
         }
-        candPrefix = pf
+        l.candPrefix = pf
     }
 
     // MARK: zonas dinámicas
@@ -93,11 +180,11 @@ final class TextEngine {
         if let c = letterCache, c.prefix == prefix, c.version == version { return c.probs }
         let pf = Fold.scalars(prefix)
         var acc: [UInt32: Float] = [:]
-        if !lexicon.isEmpty {
-            updateCands(pf)
-            for i in cands {
-                let f = lexicon.folded[i]
-                if f.count > pf.count { acc[f[pf.count], default: 0] += wordProb(i) }
+        for l in langs where !l.lexicon.isEmpty {
+            updateCands(l, pf)
+            for i in l.cands {
+                let f = l.lexicon.folded[i]
+                if f.count > pf.count { acc[f[pf.count], default: 0] += l.weight * wordProb(l, i) }
             }
         }
         for (w, c) in user.counts where c >= 2 {
@@ -116,12 +203,19 @@ final class TextEngine {
 
     // MARK: sugerencias
 
-    func isKnown(_ word: String) -> Bool {
-        if lexicon.id(of: word) != nil || user.count(word) >= 2 { return true }
+    private func checkerKnows(_ word: String, _ l: Language) -> Bool {
         let ns = word as NSString
         let r = checker.rangeOfMisspelledWord(in: word, range: NSRange(location: 0, length: ns.length),
-                                              startingAt: 0, wrap: false, language: lang)
+                                              startingAt: 0, wrap: false, language: l.checkerLang)
         return r.location == NSNotFound
+    }
+
+    /// Buena en cualquiera de los idiomas: no se corrige (como en el teclado de Apple, una
+    /// palabra inglesa en medio de una frase en español se respeta).
+    func isKnown(_ word: String) -> Bool {
+        if user.count(word) >= 2 { return true }
+        if langs.contains(where: { $0.lexicon.id(of: word) != nil }) { return true }
+        return langs.contains { checkerKnows(word, $0) }
     }
 
     func matchCase(_ w: String, like typed: String) -> String {
@@ -131,32 +225,45 @@ final class TextEngine {
         return w
     }
 
-    private func display(_ i: Int) -> String { lexicon.display[i] }
-
     func suggestions(prefix: String, correction: String?) -> [Suggestion] {
         if prefix.isEmpty {
-            guard let nw = nextWord else { return [] }
-            var top: [(Float, Int)] = []
-            for i in Tok.firstWordId..<min(nw.count, lexicon.words.count) {
-                let p = nw[i]
-                if top.count < 3 { top.append((p, i)); top.sort { $0.0 > $1.0 } }
-                else if p > top[2].0 { top[2] = (p, i); top.sort { $0.0 > $1.0 } }
+            var top: [(Float, String)] = []
+            for l in langs {
+                guard let nw = l.nextWord else { continue }
+                for i in Tok.firstWordId..<min(nw.count, l.lexicon.words.count) {
+                    let p = nw[i] * l.weight
+                    if top.count >= 3 && p <= top[2].0 { continue }
+                    let d = l.lexicon.display[i]
+                    if let k = top.firstIndex(where: { $0.1 == d }) {
+                        top[k].0 += p
+                    } else if top.count < 3 {
+                        top.append((p, d))
+                    } else {
+                        top[2] = (p, d)
+                    }
+                    top.sort { $0.0 > $1.0 }
+                }
             }
-            return top.map { Suggestion(title: display($0.1), text: display($0.1)) }
+            return top.map { Suggestion(title: $0.1, text: $0.1) }
         }
         let pf = Fold.scalars(prefix)
-        if !lexicon.isEmpty { updateCands(pf) }
-        var scored: [(Float, Int)] = cands.map { (wordProb($0), $0) }
+        var scored: [(Float, String)] = []
+        for l in langs where !l.lexicon.isEmpty {
+            updateCands(l, pf)
+            var mine = l.cands.map { (l.weight * wordProb(l, $0), $0) }
+            mine.sort { $0.0 > $1.0 }
+            scored += mine.prefix(6).map { ($0.0, l.lexicon.display[$0.1]) }
+        }
         scored.sort { $0.0 > $1.0 }
         var words: [String] = []
-        for (_, i) in scored.prefix(6) {
-            let w = matchCase(display(i), like: prefix)
+        for (_, d) in scored.prefix(8) {
+            let w = matchCase(d, like: prefix)
             if !words.contains(w) { words.append(w) }
         }
         if words.isEmpty {
             let ns = prefix as NSString
             let comp = checker.completions(forPartialWordRange: NSRange(location: 0, length: ns.length),
-                                           in: prefix, language: lang) ?? []
+                                           in: prefix, language: dominant.checkerLang) ?? []
             words = comp.prefix(3).map { matchCase($0, like: prefix) }
         }
         var out: [Suggestion] = [Suggestion(title: "“\(prefix)”", text: prefix, quoted: true)]
@@ -177,13 +284,37 @@ final class TextEngine {
     /// Devuelve la palabra corregida o nil si la escrita parece correcta.
     /// `touches[j]` es dónde tocaste para la letra j (si se sabe).
     func correction(for typed: String, touches: [CGPoint?], centers: (String) -> [CGPoint], keySize: CGSize) -> String? {
+        // «i» sola en inglés es «I»
+        if typed == "i", let en = langs.first(where: { $0.code == "en" }), en.weight >= 0.5,
+           !rejected.contains("i") {
+            return "I"
+        }
         guard typed.count >= 2, typed.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
-        // primero las tildes y la eñe: el vocabulario sale de la web, donde mucha gente
-        // escribe sin tildes, así que «tambien» o «anos» están en él y sin esto se daban
-        // por buenas
-        if let fix = accentFix(typed) { return fix }
-        if let fix = nameFix(typed) { return fix }
-        if isKnown(typed) { return nil }
+        // primero tildes, eñes y apóstrofos: el vocabulario sale de la web, donde mucha
+        // gente escribe sin ellos, así que «tambien», «anos» o «dont» están en él y sin esto
+        // se daban por buenas. Solo en el idioma en que vas, para no convertir «papa» en
+        // «papá» en una frase en inglés.
+        let dom = dominant
+        if dom.weight >= 0.5, let fix = accentFix(typed, dom) { return fix }
+        // nombres solo de los idiomas en que puedes ir: «rosa» o «luna» son nombres en el
+        // vocabulario inglés y no deben ponerse en mayúscula en una frase en español
+        for l in langs.sorted(by: { $0.weight > $1.weight }) where l.weight >= 0.3 {
+            if let fix = nameFix(typed, l) { return fix }
+        }
+        if user.count(typed) >= 2 { return nil }
+        // buena en un idioma en que puedes ir: se respeta
+        for l in langs where l.weight >= 0.3 {
+            if l.lexicon.id(of: typed) != nil || checkerKnows(typed, l) { return nil }
+        }
+        // buena solo en el otro idioma («meeting» en una frase en español): compite con las
+        // correcciones con ventaja, pero pesando lo poco probable que es ese idioma aquí. Así
+        // «meeting» o «time» se respetan y «com» en español pasa a «con».
+        var typedScore = log(Float(1e-7)) - 2 + 1.5
+        for l in langs where l.weight < 0.3 {
+            if let i = l.lexicon.id(of: typed) {
+                typedScore = max(typedScore, log(l.weight * wordProb(l, i) + 1e-12) + 3)
+            }
+        }
         let tf = Fold.scalars(typed)
         let n = tf.count
         let kw = max(keySize.width, 1)
@@ -206,38 +337,40 @@ final class TextEngine {
         }
 
         var best: (Float, String)?
-        for i in lexicon.byLength[n] ?? [] {
-            let f = lexicon.folded[i]
-            var mism = 0
-            var s: Float = 0
-            for j in 0..<n where f[j] != tf[j] {
-                mism += 1
-                if mism > 2 { break }
-                s += subCost(j, f[j])
+        for l in langs where l.weight >= 0.05 {
+            let lw = log(l.weight)
+            for i in l.lexicon.byLength[n] ?? [] {
+                let f = l.lexicon.folded[i]
+                var mism = 0
+                var s: Float = 0
+                for j in 0..<n where f[j] != tf[j] {
+                    mism += 1
+                    if mism > 2 { break }
+                    s += subCost(j, f[j])
+                }
+                if mism > 2 || (mism == 2 && n < 5) { continue }
+                s += log(wordProb(l, i) + 1e-9) + lw
+                if best == nil || s > best!.0 { best = (s, l.lexicon.display[i]) }
             }
-            if mism > 2 || (mism == 2 && n < 5) { continue }
-            s += log(wordProb(i) + 1e-9)
-            if best == nil || s > best!.0 { best = (s, display(i)) }
         }
-        // letras de más o de menos: las propone el corrector del sistema
+        // letras de más o de menos: las propone el corrector del sistema (del idioma en que vas)
         let ns = typed as NSString
-        let guesses = checker.guesses(forWordRange: NSRange(location: 0, length: ns.length), in: typed, language: lang) ?? []
+        let guesses = checker.guesses(forWordRange: NSRange(location: 0, length: ns.length), in: typed,
+                                      language: dom.checkerLang) ?? []
         for g in guesses.prefix(6) {
             let gf = Fold.scalars(g)
             let ed = editDistance(gf, tf)
             guard ed <= 2 else { continue }
-            let p: Float = lexicon.id(of: g).map { wordProb($0) } ?? 2e-6
-            let s = log(p + 1e-9) - 3.0 * Float(ed) + (gf == tf ? 2.5 : 0)
+            let p: Float = dom.lexicon.id(of: g).map { wordProb(dom, $0) } ?? 2e-6
+            let s = log(p + 1e-9) + log(dom.weight) - 3.0 * Float(ed) + (gf == tf ? 2.5 : 0)
             if best == nil || s > best!.0 { best = (s, g) }
         }
-        guard let b = best else { return nil }
-        let typedScore = log(Float(1e-7)) - 2
-        guard b.0 > typedScore + 1.5 else { return nil }
+        guard let b = best, b.0 > typedScore else { return nil }
         let out = matchCase(b.1, like: typed)
         return out == typed ? nil : out
     }
 
-    // MARK: tildes y eñe
+    // MARK: tildes, eñe, apóstrofos y nombres
 
     /// Tildes que la RAE ya no recomienda: nunca se ponen solas.
     private static let neverAccent: Set<String> = [
@@ -247,34 +380,38 @@ final class TextEngine {
     /// Palabras cuya corrección deshizo el usuario (borrando justo después): no se tocan más.
     private var rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
 
-    /// Pone la tilde o la eñe que falta si en esta frase la forma con ellas es claramente más
-    /// probable que la escrita. Solo añade marcas, nunca quita las que has puesto.
-    ///  - Palabra clara (la forma sin tilde es rara por sí sola: tambien, dia, anos): basta
-    ///    con que la otra sea 3 veces más probable aquí.
-    ///  - Par ambiguo (las dos son corrientes: esta/está, si/sí, el/él, que/qué): hace falta
-    ///    10 veces y que el modelo de idioma haya visto la frase («Juan esta» → «está», pero
-    ///    «esta mañana» se queda).
-    private func accentFix(_ typed: String) -> String? {
+    /// Pone la tilde, la eñe o el apóstrofo que falta si en esta frase la forma con ellos es
+    /// claramente más probable que la escrita. Solo añade, nunca quita lo que has puesto.
+    ///  - Palabra clara (la forma sin marca es rara por sí sola: tambien, dia, anos, dont):
+    ///    basta con que la otra sea 3 veces más probable aquí.
+    ///  - Par ambiguo (las dos son corrientes: esta/está, si/sí, el/él, its/it's): hace
+    ///    falta 10 veces y que el modelo de idioma haya visto la frase («Juan esta» →
+    ///    «está», pero «esta mañana» se queda).
+    private func accentFix(_ typed: String, _ l: Language) -> String? {
         let low = typed.lowercased()
-        guard !rejected.contains(low), let ids = lexicon.byLoose[Fold.looseKey(low)] else { return nil }
+        guard !rejected.contains(low), let ids = l.lexicon.byLoose[Fold.looseKey(low)] else { return nil }
         let raw = TextEngine.rawScalars(low)
-        let typedId = lexicon.id(of: low)
+        let typedId = l.lexicon.id(of: low)
         var best: (p: Float, i: Int)?
         for i in ids where i != typedId {
-            let w = lexicon.words[i]
+            let w = l.lexicon.words[i]
             if TextEngine.neverAccent.contains(w) { continue }
             guard TextEngine.addsMarks(w, to: raw) else { continue }
-            let p = wordProb(i)
+            let p = wordProb(l, i)
             if best == nil || p > best!.p { best = (p, i) }
         }
         guard let b = best else { return nil }
-        if let tid = typedId {
-            let ambiguous = lexicon.unigram[tid] >= lexicon.unigram[b.i] * 0.5
-            if ambiguous && nextWord == nil { return nil }     // sin contexto no se arriesga
+        // si Apple dice que sin tilde no existe («mio», «tambien», «dont»), se pone siempre: el
+        // modelo aprendió de la web, donde se escribe mucho así, y no es de fiar para esto
+        if let tid = typedId, user.count(low) >= 2 || checkerKnows(low, l) {
+            let ambiguous = l.lexicon.unigram[tid] >= l.lexicon.unigram[b.i] * 0.5
+            if ambiguous && l.nextWord == nil { return nil }     // sin contexto no se arriesga
             let need: Float = ambiguous ? 10 : 3
-            guard b.p > need * wordProb(tid) else { return nil }
+            guard b.p > need * wordProb(l, tid) else { return nil }
+        } else if typedId == nil, langs.contains(where: { $0 !== l && $0.lexicon.id(of: low) != nil }) {
+            return nil      // es una palabra del otro idioma
         }
-        let out = matchCase(display(b.i), like: typed)
+        let out = matchCase(l.lexicon.display[b.i], like: typed)
         return out == typed ? nil : out
     }
 
@@ -285,34 +422,30 @@ final class TextEngine {
     ///  - Mayúscula: solo si el corrector de Apple da la palabra en minúscula por mal escrita.
     ///    Así «universidad», «internet» o «iglesia», que en las noticias suelen ir con
     ///    mayúscula, no se tocan.
-    private func nameFix(_ typed: String) -> String? {
+    private func nameFix(_ typed: String, _ l: Language) -> String? {
         let low = typed.lowercased()
-        guard !rejected.contains(low), let tid = lexicon.id(of: low), isName(tid) else { return nil }
+        guard !rejected.contains(low), let tid = l.lexicon.id(of: low), isName(l, tid) else { return nil }
         let raw = TextEngine.rawScalars(low)
         var target = tid
         var bestU: Float = 0
-        for i in lexicon.byLoose[Fold.looseKey(low)] ?? [] where i != tid && isName(i) {
-            if lexicon.unigram[i] > bestU, TextEngine.addsMarks(lexicon.words[i], to: raw) {
-                bestU = lexicon.unigram[i]
+        for i in l.lexicon.byLoose[Fold.looseKey(low)] ?? [] where i != tid && isName(l, i) {
+            if l.lexicon.unigram[i] > bestU, TextEngine.addsMarks(l.lexicon.words[i], to: raw) {
+                bestU = l.lexicon.unigram[i]
                 target = i
             }
         }
-        if target != tid && bestU < 1.5 * lexicon.unigram[tid] { target = tid }
+        if target != tid && bestU < 1.5 * l.lexicon.unigram[tid] { target = tid }
         if target == tid {
             // solo falta la mayúscula
-            guard typed == low else { return nil }
-            let ns = low as NSString
-            let r = checker.rangeOfMisspelledWord(in: low, range: NSRange(location: 0, length: ns.length),
-                                                  startingAt: 0, wrap: false, language: lang)
-            guard r.location != NSNotFound else { return nil }
+            guard typed == low, !checkerKnows(low, l) else { return nil }
         }
-        let out = matchCase(display(target), like: typed)
+        let out = matchCase(l.lexicon.display[target], like: typed)
         return out == typed ? nil : out
     }
 
     /// Su forma preferida empieza por mayúscula y no es una sigla (PP, ONU...).
-    private func isName(_ i: Int) -> Bool {
-        let d = display(i)
+    private func isName(_ l: Language, _ i: Int) -> Bool {
+        let d = l.lexicon.display[i]
         return d.first?.isUppercase == true && d != d.uppercased()
     }
 
@@ -320,13 +453,17 @@ final class TextEngine {
         s.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value }
     }
 
-    /// `variant` es lo escrito con alguna tilde o eñe de más: cada letra es igual, o la
-    /// escrita es la base sin marca de la de la variante. Nunca quita una que hayas puesto.
+    /// `variant` es lo escrito con alguna tilde, eñe o apóstrofo de más: sin apóstrofos, cada
+    /// letra es igual o la escrita es la base sin marca de la de la variante. Nunca quita
+    /// nada que hayas puesto.
     private static func addsMarks(_ variant: String, to raw: [UInt32]) -> Bool {
+        let ap: UInt32 = 0x27
         let v = rawScalars(variant)
-        guard v.count == raw.count else { return false }
-        for j in 0..<v.count where v[j] != raw[j] {
-            if Fold.looseScalar(Fold.scalar(v[j])) != raw[j] { return false }
+        guard v.filter({ $0 == ap }).count >= raw.filter({ $0 == ap }).count else { return false }
+        let vs = v.filter { $0 != ap }, rs = raw.filter { $0 != ap }
+        guard vs.count == rs.count else { return false }
+        for j in 0..<vs.count where vs[j] != rs[j] {
+            if Fold.looseScalar(Fold.scalar(vs[j])) != rs[j] { return false }
         }
         return true
     }

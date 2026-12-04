@@ -1,6 +1,6 @@
 import Foundation
 
-/// Vocabulario del modelo (vocab_es.tsv): id, palabra, forma preferida, frecuencia.
+/// Vocabulario de un modelo (vocab_es.tsv, vocab_en.tsv): id, palabra, forma preferida, frecuencia.
 final class Lexicon {
     let words: [String]
     let display: [String]
@@ -8,12 +8,12 @@ final class Lexicon {
     let folded: [[UInt32]]
     let index: [String: Int]
     let byLength: [Int: [Int]]    // longitud (plegada) -> ids de palabras
-    let byLoose: [String: [Int]]  // forma sin tildes ni eñe -> ids (para poner las que faltan)
+    let byLoose: [String: [Int]]  // forma sin tildes, eñe ni apóstrofo -> ids (para poner los que faltan)
     var isEmpty: Bool { words.count <= Tok.firstWordId }
 
-    init(bundle: Bundle) {
+    init(bundle: Bundle, name: String) {
         var w: [String] = [], d: [String] = [], f: [Float] = []
-        if let url = bundle.url(forResource: "vocab_es", withExtension: "tsv"),
+        if let url = bundle.url(forResource: name, withExtension: "tsv"),
            let text = try? String(contentsOf: url, encoding: .utf8) {
             var first = true
             text.enumerateLines { line, _ in

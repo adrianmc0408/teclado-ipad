@@ -54,9 +54,10 @@ enum Fold {
 
     static func scalar(_ v: UInt32) -> UInt32 { map[v] ?? v }
 
-    /// Como scalars, pero además ñ → n: para encontrar la forma con tilde o eñe de una
-    /// palabra escrita sin ellas («tambien» → «también», «anos» → «años»).
-    static func loose(_ s: String) -> [UInt32] { scalars(s).map(looseScalar) }
+    /// Como scalars, pero además ñ → n y sin apóstrofos: para encontrar la forma con tilde,
+    /// eñe o apóstrofo de una palabra escrita sin ellos («tambien» → «también»,
+    /// «anos» → «años», «dont» → «don't»).
+    static func loose(_ s: String) -> [UInt32] { scalars(s).filter { $0 != 0x27 }.map(looseScalar) }
     static func looseScalar(_ v: UInt32) -> UInt32 { v == 0xF1 ? 0x6E : v }
     static func looseKey(_ s: String) -> String {
         var out = String.UnicodeScalarView()
