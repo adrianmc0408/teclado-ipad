@@ -81,9 +81,10 @@ final class KeyboardView: UIView {
     func rebuild() {
         let b = bounds
         guard b.width > 10, b.height > 10 else { return }
-        compact = b.width < b.height * 2.6 && b.width < 900   // vertical
-        let gap: CGFloat = compact ? 7 : 9
-        let vgap: CGFloat = compact ? 8 : 10
+        compact = b.width < 1000   // vertical
+        // el dividido usa las mismas proporciones en vertical y horizontal (como el de Apple)
+        let gap: CGFloat = split ? 9 : (compact ? 7 : 9)
+        let vgap: CGFloat = split ? 10 : (compact ? 8 : 10)
         let rows = 4
         rowH = (b.height - vgap * CGFloat(rows + 1)) / CGFloat(rows)
         var placed: [PlacedKey] = []
@@ -116,7 +117,7 @@ final class KeyboardView: UIView {
             }
         } else {
             let s = Layouts.split(layer_)
-            unit = compact ? min(55, b.width * 0.066) : min(58, b.width * 0.047)
+            unit = KeyboardView.splitUnit(width: b.width)
             let margin: CGFloat = 8
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
@@ -487,4 +488,18 @@ final class KeyboardView: UIView {
     }
 
     var keySize: CGSize { CGSize(width: unit, height: rowH) }
+
+    // MARK: medidas
+
+    /// Ancho de tecla del teclado dividido: casi cuadradas, como en el de Apple.
+    static func splitUnit(width: CGFloat) -> CGFloat { width < 1000 ? 55 : 57 }
+
+    /// Alto de la zona de teclas (sin la barra de sugerencias).
+    static func keysHeight(width: CGFloat, split: Bool) -> CGFloat {
+        if split {
+            let rowH = splitUnit(width: width) * 1.06
+            return 4 * rowH + 5 * 10
+        }
+        return width < 1000 ? 298 : 318
+    }
 }
