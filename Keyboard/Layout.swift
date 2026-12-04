@@ -11,6 +11,9 @@ enum KeyKind: Equatable {
     case globe
     case dismiss
     case layer(Layer)
+    case tab
+    case capsLock
+    case splitToggle
 }
 
 /// Definición de una tecla. `units` es el ancho en teclas normales; `flex` reparte el
@@ -54,51 +57,57 @@ enum Layouts {
     // MARK: teclado completo (iPad 11", con deslizamientos)
 
     static func full(_ layer: Layer) -> [[KeyDef]] {
+        // proporciones medidas en el teclado de iPadOS 26 (iPad Pro 11"):
+        // fila 1 = tab 1 + 10 letras + borrar 1,3 → 12,3 teclas de ancho
         switch layer {
         case .letters:
             return [
-                [.c("q", "1"), .c("w", "2"), .c("e", "3"), .c("r", "4"), .c("t", "5"),
+                [.k(.tab, "", units: 1),
+                 .c("q", "1"), .c("w", "2"), .c("e", "3"), .c("r", "4"), .c("t", "5"),
                  .c("y", "6"), .c("u", "7"), .c("i", "8"), .c("o", "9"), .c("p", "0"),
-                 .k(.delete, "⌫", flex: 1)],
-                [.gap(0.45), .c("a", "@"), .c("s", "#"), .c("d", "€"), .c("f", "&"), .c("g", "*"),
-                 .c("h", "("), .c("j", ")"), .c("k", "'"), .c("l", "\""), .c("ñ", "¿"),
-                 .k(.enter, "intro", flex: 1)],
-                [.k(.shift, "⇧", flex: 1), .c("z", "%"), .c("x", "-"), .c("c", "+"), .c("v", "="),
+                 .k(.delete, "", flex: 1)],
+                [.k(.capsLock, "", flex: 1),
+                 .c("a", "@"), .c("s", "#"), .c("d", "€"), .c("f", "&"), .c("g", "*"),
+                 .c("h", "("), .c("j", ")"), .c("k", "'"), .c("l", "\""), .c("ñ", "+"),
+                 .k(.enter, "", units: 1)],
+                [.k(.shift, "", flex: 1.88), .c("z", "%"), .c("x", "_"), .c("c", "-"), .c("v", "="),
                  .c("b", "/"), .c("n", ";"), .c("m", ":"), .c(",", "!"), .c(".", "?"),
-                 .k(.shift, "⇧", flex: 1)],
+                 .k(.shift, "", flex: 1.58)],
                 bottomRow(numLabel, .numbers),
             ]
         case .numbers:
             return [
-                [.c("1", "["), .c("2", "]"), .c("3", "{"), .c("4", "}"), .c("5", "#"),
+                [.k(.tab, "", units: 1),
+                 .c("1", "["), .c("2", "]"), .c("3", "{"), .c("4", "}"), .c("5", "#"),
                  .c("6", "%"), .c("7", "^"), .c("8", "*"), .c("9", "+"), .c("0", "="),
-                 .k(.delete, "⌫", flex: 1)],
-                [.gap(0.45), .c("@", "_"), .c("#", "\\"), .c("€", "|"), .c("&", "~"), .c("*", "<"),
+                 .k(.delete, "", flex: 1)],
+                [.gap(0.35), .c("@", "_"), .c("#", "\\"), .c("€", "|"), .c("&", "~"), .c("*", "<"),
                  .c("(", ">"), .c(")", "£"), .c("'", "¥"), .c("\"", "•"), .c("¿", "¡"),
-                 .k(.enter, "intro", flex: 1)],
-                [.k(.layer(.symbols), "#+=", flex: 1), .c("%"), .c("-"), .c("+"), .c("="),
+                 .k(.enter, "", flex: 1)],
+                [.k(.layer(.symbols), "#+=", flex: 1.88), .c("%"), .c("-"), .c("+"), .c("="),
                  .c("/"), .c(";"), .c(":"), .c(",", "!"), .c(".", "?"),
-                 .k(.layer(.symbols), "#+=", flex: 1)],
+                 .k(.layer(.symbols), "#+=", flex: 1.58)],
                 bottomRow(abcLabel, .letters),
             ]
         case .symbols:
             return [
-                [.c("["), .c("]"), .c("{"), .c("}"), .c("#"), .c("%"), .c("^"), .c("*"), .c("+"), .c("="),
-                 .k(.delete, "⌫", flex: 1)],
-                [.gap(0.45), .c("_"), .c("\\"), .c("|"), .c("~"), .c("<"), .c(">"), .c("$"), .c("£"), .c("¥"), .c("•"),
-                 .k(.enter, "intro", flex: 1)],
-                [.k(.layer(.numbers), "123", flex: 1), .c("°"), .c("…"), .c("§"), .c("¡"), .c("¿"),
+                [.k(.tab, "", units: 1),
+                 .c("["), .c("]"), .c("{"), .c("}"), .c("#"), .c("%"), .c("^"), .c("*"), .c("+"), .c("="),
+                 .k(.delete, "", flex: 1)],
+                [.gap(0.35), .c("_"), .c("\\"), .c("|"), .c("~"), .c("<"), .c(">"), .c("$"), .c("£"), .c("¥"), .c("•"),
+                 .k(.enter, "", flex: 1)],
+                [.k(.layer(.numbers), "123", flex: 1.88), .c("°"), .c("…"), .c("§"), .c("¡"), .c("¿"),
                  .c("«"), .c("»"), .c(",", "!"), .c(".", "?"),
-                 .k(.layer(.numbers), "123", flex: 1)],
+                 .k(.layer(.numbers), "123", flex: 1.58)],
                 bottomRow(abcLabel, .letters),
             ]
         }
     }
 
     private static func bottomRow(_ layerLabel: String, _ target: Layer) -> [KeyDef] {
-        [.k(.globe, "🌐", units: 1.2), .k(.layer(target), layerLabel, units: 1.7),
+        [.k(.globe, "", units: 1), .k(.layer(target), layerLabel, units: 1), .k(.splitToggle, "", units: 1),
          .k(.space, "", flex: 1),
-         .k(.layer(target), layerLabel, units: 1.7), .k(.dismiss, "⌨︎", units: 1.2)]
+         .k(.layer(target), layerLabel, units: 1.5), .k(.dismiss, "", units: 1.5)]
     }
 
     // MARK: teclado dividido
@@ -112,19 +121,19 @@ enum Layouts {
         let r1 = chars(f[0]), r2 = chars(f[1]), r3 = chars(f[2])
         let otherLayer: Layer = layer == .letters ? .numbers : .letters
         let layerLabel = layer == .letters ? numLabel : abcLabel
-        let r3left: KeyDef = layer == .letters ? .k(.shift, "⇧", units: 1.35)
+        let r3left: KeyDef = layer == .letters ? .k(.shift, "", units: 1.35)
             : .k(.layer(layer == .numbers ? .symbols : .numbers), layer == .numbers ? "#+=" : "123", units: 1.35)
         let left: [[KeyDef]] = [
             Array(r1[0..<5]),
             [.gap(0.35)] + Array(r2[0..<5]),
             [r3left] + Array(r3[0..<4]),
-            [.k(.layer(otherLayer), layerLabel, units: 1.35), .k(.globe, "🌐", units: 1), .k(.space, "", flex: 1)],
+            [.k(.layer(otherLayer), layerLabel, units: 1.35), .k(.globe, "", units: 1), .k(.space, "", flex: 1)],
         ]
         let right: [[KeyDef]] = [
-            Array(r1[5...]) + [.k(.delete, "⌫", units: 1.4)],
-            Array(r2[5...]) + [.k(.enter, "intro", units: 1.4)],
-            Array(r3[4...]) + [layer == .letters ? .k(.shift, "⇧", units: 1.4) : r3left],
-            [.k(.space, "", flex: 1), .k(.layer(otherLayer), layerLabel, units: 1.35), .k(.dismiss, "⌨︎", units: 1)],
+            Array(r1[5...]) + [.k(.delete, "", units: 1.4)],
+            Array(r2[5...]) + [.k(.enter, "", units: 1.4)],
+            Array(r3[4...]) + [layer == .letters ? .k(.shift, "", units: 1.4) : r3left],
+            [.k(.space, "", flex: 1), .k(.layer(otherLayer), layerLabel, units: 1.35), .k(.dismiss, "", units: 1)],
         ]
         // teclas fantasma: la primera letra de la otra mitad, justo al otro lado del hueco
         let gl: [String?] = [r1.count > 5 ? r1[5].text : nil, r2.count > 5 ? r2[5].text : nil, r3.count > 4 ? r3[4].text : nil]

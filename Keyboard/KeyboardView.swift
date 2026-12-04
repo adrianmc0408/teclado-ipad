@@ -27,7 +27,7 @@ final class KeyboardView: UIView {
     var split = false { didSet { if oldValue != split { rebuild() } } }
     var flicksEnabled = true
     var theme = Theme(dark: false) { didSet { refreshLabels() } }
-    var enterLabel = "intro" { didSet { if oldValue != enterLabel { refreshLabels() } } }
+    var enterLabel = "" { didSet { if oldValue != enterLabel { refreshLabels() } } }
     var enterBlue = false { didSet { if oldValue != enterBlue { refreshLabels() } } }
     var showsGlobe = true { didSet { refreshLabels() } }
 
@@ -82,11 +82,11 @@ final class KeyboardView: UIView {
         let b = bounds
         guard b.width > 10, b.height > 10 else { return }
         compact = b.width < 1000   // vertical
-        // el dividido usa las mismas proporciones en vertical y horizontal (como el de Apple)
-        let gap: CGFloat = split ? 9 : (compact ? 7 : 9)
-        let vgap: CGFloat = split ? 10 : (compact ? 8 : 10)
+        let m = KeyboardView.metrics(width: b.width, split: split)
+        let gap = m.gap
+        let vgap = m.vgap
         let rows = 4
-        rowH = (b.height - vgap * CGFloat(rows + 1)) / CGFloat(rows)
+        rowH = max(30, (b.height - m.top - m.bottom - vgap * CGFloat(rows - 1)) / CGFloat(rows))
         var placed: [PlacedKey] = []
 
         func placeRow(_ row: [KeyDef], x0: CGFloat, width: CGFloat, y: CGFloat, u: CGFloat) -> [PlacedKey] {
@@ -107,22 +107,21 @@ final class KeyboardView: UIView {
 
         if !split {
             let rowsDef = Layouts.full(layer_)
-            let margin: CGFloat = compact ? 6 : 8
+            let margin = m.margin
             let width = b.width - 2 * margin
-            // ancho de tecla a partir de la primera fila (10 teclas + borrar de 1,4)
-            unit = (width - 10 * gap) / 11.4
+            unit = m.unit
             for (r, row) in rowsDef.enumerated() {
-                let y = vgap + CGFloat(r) * (rowH + vgap)
+                let y = m.top + CGFloat(r) * (rowH + vgap)
                 placed += placeRow(row, x0: margin, width: width, y: y, u: unit)
             }
         } else {
             let s = Layouts.split(layer_)
-            unit = KeyboardView.splitUnit(width: b.width)
-            let margin: CGFloat = 8
+            unit = m.unit
+            let margin = m.margin
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
             for r in 0..<4 {
-                let y = vgap + CGFloat(r) * (rowH + vgap)
+                let y = m.top + CGFloat(r) * (rowH + vgap)
                 let lrow = placeRow(s.left[r], x0: margin, width: leftW, y: y, u: unit)
                 let rrow = placeRow(s.right[r], x0: b.width - margin - rightW, width: rightW, y: y, u: unit)
                 placed += lrow + rrow
@@ -157,33 +156,39 @@ final class KeyboardView: UIView {
         let upper = shift != .off
         for k in keys where !k.ghost {
             guard let cap = caps[k.index] else { continue }
-            var display = k.def.label
+            var text = k.def.label
             var symbol: String?
-            var special = true
             var blue = false
+            var letterLike = false
             switch k.def.kind {
             case .char(let s):
-                special = false
-                display = upper && k.def.isLetter ? s.uppercased() : s
+                letterLike = true
+                text = upper && k.def.isLetter ? s.uppercased() : s
             case .shift:
-                symbol = shift == .locked ? "capslock.fill" : (shift == .on ? "shift.fill" : "shift")
+                symbol = shift == .off ? "shift" : "shift.fill"
+            case .capsLock:
+                symbol = shift == .locked ? "capslock.fill" : "capslock"
             case .delete: symbol = "delete.left"
+            case .tab: symbol = "arrow.right.to.line"
             case .globe: symbol = "globe"
             case .dismiss: symbol = "keyboard.chevron.compact.down"
+            case .splitToggle: symbol = split ? "rectangle" : "rectangle.split.2x1"
             case .enter:
-                display = enterLabel
+                if enterLabel.isEmpty { symbol = "return.left" } else { text = enterLabel }
                 blue = enterBlue
             case .space:
-                special = false
-                display = ""
+                text = ""
             case .layer: break
             }
-            let flick = flicksEnabled ? k.def.flick : nil
-            cap.configure(def: k.def, display: display, flick: flick, symbol: symbol, special: special,
-                          blue: blue, theme: theme, compact: compact)
-            if case .shift = k.def.kind, shift != .off {
-                cap.backgroundColor = theme.keyBg
+            let align: LabelAlign
+            if letterLike || k.def.kind == .space {
+                align = .center
+            } else {
+                align = k.frame.midX < bounds.midX ? .bottomLeft : .bottomRight
             }
+            let flick = flicksEnabled ? k.def.flick : nil
+            cap.configure(text: text, flick: flick, symbol: symbol, align: align,
+                          isLetterLike: letterLike, blue: blue, theme: theme)
             cap.setLabelsHidden(trackpadOn)
             if case .globe = k.def.kind {
                 globeButton.frame = k.frame
@@ -292,7 +297,10 @@ final class KeyboardView: UIView {
                         self.showAccents(f, base: s, options: opts)
                     }
                 }
-            case .enter, .dismiss, .globe:
+            case .capsLock:
+                delegate?.kbFeedback(2)
+                shift = shift == .locked ? .off : .locked
+            case .enter, .dismiss, .globe, .tab, .splitToggle:
                 delegate?.kbFeedback(2)
             }
         }
@@ -388,6 +396,10 @@ final class KeyboardView: UIView {
             case .space: delegate?.kbSpace()
             case .enter: delegate?.kbEnter()
             case .dismiss: delegate?.kbDismiss()
+            case .tab: delegate?.kbInsert("\t", at: nil, key: nil)
+            case .splitToggle:
+                split.toggle()
+                delegate?.kbModeChanged(split: split)
             default: break
             }
         case .accents:
@@ -410,7 +422,6 @@ final class KeyboardView: UIView {
     private func press(_ k: PlacedKey, _ down: Bool) {
         if k.ghost { return }
         caps[k.index]?.setPressed(down)
-        if !down, case .shift = k.def.kind, shift != .off { caps[k.index]?.backgroundColor = theme.keyBg }
     }
 
     // MARK: acentos
@@ -491,15 +502,30 @@ final class KeyboardView: UIView {
 
     // MARK: medidas
 
-    /// Ancho de tecla del teclado dividido: casi cuadradas, como en el de Apple.
-    static func splitUnit(width: CGFloat) -> CGFloat { width < 1000 ? 55 : 57 }
+    struct Metrics { var unit: CGFloat; var gap: CGFloat; var vgap: CGFloat; var margin: CGFloat
+                     var top: CGFloat; var bottom: CGFloat; var rowH: CGFloat }
+
+    /// Medidas tomadas de capturas de iPadOS 26 en un iPad Pro de 11":
+    /// vertical: tecla 57,5 × 55,5, huecos 10 y 9, márgenes 9, radio 10;
+    /// horizontal: tecla 83,5 × 74, huecos 14 y 12, márgenes 15, radio 12.
+    static func metrics(width: CGFloat, split: Bool) -> Metrics {
+        let portrait = width < 1000
+        if split {
+            // el dividido mantiene el tamaño en vertical y horizontal, como el de Apple
+            let unit: CGFloat = portrait ? 55 : 57
+            return Metrics(unit: unit, gap: 9, vgap: 10, margin: 8, top: 10, bottom: 4, rowH: unit * 1.06)
+        }
+        let gap: CGFloat = portrait ? 10 : 14
+        let margin: CGFloat = portrait ? 9 : 15
+        let vgap: CGFloat = portrait ? 9 : 12
+        let unit = (width - 2 * margin - 11 * gap) / 12.3
+        let rowH = unit * (portrait ? 0.965 : 0.886)
+        return Metrics(unit: unit, gap: gap, vgap: vgap, margin: margin, top: vgap, bottom: 4, rowH: rowH)
+    }
 
     /// Alto de la zona de teclas (sin la barra de sugerencias).
     static func keysHeight(width: CGFloat, split: Bool) -> CGFloat {
-        if split {
-            let rowH = splitUnit(width: width) * 1.06
-            return 4 * rowH + 5 * 10
-        }
-        return width < 1000 ? 298 : 318
+        let m = metrics(width: width, split: split)
+        return m.top + m.bottom + 4 * m.rowH + 3 * m.vgap
     }
 }

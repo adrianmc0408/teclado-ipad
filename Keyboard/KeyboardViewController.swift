@@ -16,6 +16,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var lastCorrection: (original: String, corrected: String, suffix: String)?
     private var lastSpace: TimeInterval = 0
 
+    static let barHeight: CGFloat = 44
     private var proxy: UITextDocumentProxy { textDocumentProxy }
     private var before: String { proxy.documentContextBeforeInput ?? "" }
 
@@ -36,7 +37,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.topAnchor.constraint(equalTo: view.topAnchor),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 52),
+            bar.heightAnchor.constraint(equalToConstant: KeyboardViewController.barHeight),
             kb.topAnchor.constraint(equalTo: bar.bottomAnchor),
             kb.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             kb.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -71,6 +72,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         touchModel.save()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateAppearance()
+    }
+
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         updateHeight()
@@ -93,12 +99,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private func updateHeight() {
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let split = kb?.split ?? false
-        let target = (52 + KeyboardView.keysHeight(width: w, split: split)).rounded()
+        let target = (KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: split)).rounded()
         if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }
 
     private func updateAppearance() {
-        let dark = proxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
+        // como el teclado del sistema: manda la app (si pide claro u oscuro) y si no, su apariencia
+        let dark: Bool
+        switch proxy.keyboardAppearance ?? .default {
+        case .dark: dark = true
+        case .light: dark = false
+        default: dark = traitCollection.userInterfaceStyle == .dark
+        }
         if kb.theme.dark != dark {
             kb.theme = Theme(dark: dark)
             bar.theme = Theme(dark: dark)
@@ -115,7 +127,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             case .done: return ("OK", true)
             case .emergencyCall: return ("SOS", true)
             case .continue: return ("continuar", true)
-            default: return ("intro", false)
+            default: return ("", false)
             }
         }()
         kb.enterLabel = label
@@ -164,7 +176,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                      keySize: kb.keySize)
         }
         bar.set(engine.suggestions(prefix: word, correction: corr))
-        bar.showsPaste = hasFullAccess && UIPasteboard.general.hasStrings
+        // el botón de pegar ya lo pone iPadOS en su barra (deshacer, rehacer, pegar)
+        bar.showsPaste = false
     }
 
     private func touchPoints(for word: String) -> [CGPoint?] {

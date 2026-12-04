@@ -1,40 +1,44 @@
 import UIKit
 
+/// Colores medidos en capturas del teclado de iPadOS 26/27.
 struct Theme {
     let dark: Bool
-    var keyBg: UIColor { dark ? UIColor(white: 0.42, alpha: 1) : .white }
-    var keyBgPressed: UIColor { dark ? UIColor(white: 0.27, alpha: 1) : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1) }
-    var specialBg: UIColor { dark ? UIColor(white: 0.27, alpha: 1) : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1) }
-    var specialBgPressed: UIColor { dark ? UIColor(white: 0.42, alpha: 1) : .white }
-    var text: UIColor { dark ? .white : .black }
-    var secondaryText: UIColor { dark ? UIColor(white: 0.72, alpha: 1) : UIColor(white: 0.45, alpha: 1) }
-    var shadow: UIColor { dark ? UIColor(white: 0, alpha: 1) : UIColor(red: 0.53, green: 0.54, blue: 0.56, alpha: 1) }
+    // en iPadOS 26 todas las teclas tienen el mismo color, también las especiales
+    var keyBg: UIColor { dark ? UIColor(white: 67 / 255, alpha: 1) : .white }
+    var keyBgPressed: UIColor { dark ? UIColor(white: 105 / 255, alpha: 1) : UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1) }
+    var specialBg: UIColor { keyBg }
+    var specialBgPressed: UIColor { keyBgPressed }
+    var text: UIColor { dark ? UIColor(white: 250 / 255, alpha: 1) : UIColor(white: 5 / 255, alpha: 1) }
+    var secondaryText: UIColor { dark ? UIColor(white: 123 / 255, alpha: 1) : UIColor(red: 148 / 255, green: 149 / 255, blue: 151 / 255, alpha: 1) }
     var accent: UIColor { UIColor.systemBlue }
-    var barText: UIColor { dark ? .white : .black }
-    var barSeparator: UIColor { dark ? UIColor(white: 1, alpha: 0.18) : UIColor(white: 0, alpha: 0.15) }
+    var barText: UIColor { text }
+    var barSeparator: UIColor { dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14) }
+    var popupBg: UIColor { dark ? UIColor(white: 0.30, alpha: 1) : .white }
 }
 
-/// Dibujo de una tecla con el aspecto del teclado de iPad.
+/// Dónde va la etiqueta de una tecla especial (como en el teclado de Apple).
+enum LabelAlign { case center, bottomLeft, bottomRight }
+
+/// Dibujo de una tecla con el aspecto del teclado de iPad (iPadOS 26).
 final class KeyCapView: UIView {
     let main = UILabel()
     let secondary = UILabel()
     let icon = UIImageView()
-    var isSpecial = false
-    var isBlue = false
     private(set) var pressed = false
     private var theme = Theme(dark: false)
+    private var align: LabelAlign = .center
+    private var isBlue = false
+    private var bigSecondary = false   // teclas , y . : el signo de arriba va grande
+    private var flickPreview = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        layer.cornerRadius = 8
         layer.cornerCurve = .continuous
-        layer.shadowOffset = CGSize(width: 0, height: 1)
-        layer.shadowRadius = 0
-        layer.shadowOpacity = 0.35
         main.textAlignment = .center
         main.adjustsFontSizeToFitWidth = true
         main.minimumScaleFactor = 0.5
+        main.baselineAdjustment = .alignCenters
         secondary.textAlignment = .center
         icon.contentMode = .center
         addSubview(secondary)
@@ -44,24 +48,29 @@ final class KeyCapView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(def: KeyDef, display: String, flick: String?, symbol: String?,
-                   special: Bool, blue: Bool, theme: Theme, compact: Bool) {
+    func configure(text: String, flick: String?, symbol: String?, align: LabelAlign,
+                   isLetterLike: Bool, blue: Bool, theme: Theme) {
         self.theme = theme
-        isSpecial = special
-        isBlue = blue
-        let isLetterKey = def.isLetter
-        let hasFlick = flick != nil
-        let letterSize: CGFloat = hasFlick ? (compact ? 21 : 23) : (compact ? 22 : 25)
-        let size: CGFloat = special ? (compact ? 15 : 17) : (isLetterKey ? letterSize : (compact ? 20 : 22))
-        main.font = special ? .systemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size, weight: .light)
-        main.text = symbol == nil ? display : nil
+        self.align = align
+        self.isBlue = blue
+        let h = max(bounds.height, 30)
+        layer.cornerRadius = min(h * 0.18, 13)
+        bigSecondary = flick != nil && (text == "," || text == ".")
+        if isLetterLike {
+            main.font = .systemFont(ofSize: h * (flick != nil ? 0.40 : 0.42), weight: .regular)
+        } else {
+            main.font = .systemFont(ofSize: h * 0.30, weight: .regular)
+        }
+        main.text = symbol == nil ? text : nil
+        main.textAlignment = align == .bottomLeft ? .left : (align == .bottomRight ? .right : .center)
         secondary.text = flick
-        secondary.font = .systemFont(ofSize: compact ? 11.5 : 13.5, weight: .regular)
+        secondary.font = .systemFont(ofSize: h * (bigSecondary ? 0.40 : 0.205), weight: .regular)
         secondary.isHidden = flick == nil
         if let s = symbol {
-            let cfg = UIImage.SymbolConfiguration(pointSize: compact ? 18 : 21, weight: .regular)
+            let cfg = UIImage.SymbolConfiguration(pointSize: h * 0.31, weight: .regular)
             icon.image = UIImage(systemName: s, withConfiguration: cfg)?.withRenderingMode(.alwaysTemplate)
             icon.isHidden = false
+            icon.contentMode = align == .bottomLeft ? .bottomLeft : (align == .bottomRight ? .bottomRight : .center)
         } else {
             icon.image = nil
             icon.isHidden = true
@@ -77,54 +86,65 @@ final class KeyCapView: UIView {
 
     /// Al deslizar hacia abajo la tecla muestra el carácter secundario en grande.
     func setFlickPreview(_ on: Bool) {
-        guard secondary.text != nil else { return }
+        guard secondary.text != nil, on != flickPreview else { return }
+        flickPreview = on
         UIView.animate(withDuration: 0.08) {
             self.main.alpha = on ? 0 : 1
-            self.secondary.transform = on ? CGAffineTransform(scaleX: 1.7, y: 1.7) : .identity
-            self.secondary.textColor = on ? self.theme.text : self.theme.secondaryText
+            self.applyColors()
             self.setNeedsLayout()
             self.layoutIfNeeded()
         }
     }
 
     func setLabelsHidden(_ hidden: Bool) {
-        main.alpha = hidden ? 0 : 1
+        main.alpha = hidden ? 0 : (flickPreview ? 0 : 1)
         secondary.alpha = hidden ? 0 : 1
         icon.alpha = hidden ? 0 : 1
     }
 
     private func applyColors() {
+        layer.shadowOpacity = 0
         if isBlue {
-            backgroundColor = pressed ? theme.specialBg : theme.accent
+            backgroundColor = pressed ? theme.keyBgPressed : theme.accent
             main.textColor = .white
             icon.tintColor = .white
-        } else if isSpecial {
-            backgroundColor = pressed ? theme.specialBgPressed : theme.specialBg
-            main.textColor = theme.text
-            icon.tintColor = theme.text
         } else {
             backgroundColor = pressed ? theme.keyBgPressed : theme.keyBg
             main.textColor = theme.text
             icon.tintColor = theme.text
         }
-        secondary.textColor = theme.secondaryText
-        layer.shadowColor = theme.shadow.cgColor
+        secondary.textColor = (bigSecondary || flickPreview) ? theme.text : theme.secondaryText
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let b = bounds
-        icon.frame = b
-        if !secondary.isHidden && secondary.transform.isIdentity {
-            // símbolo gris arriba y letra abajo, con aire para tildes como la de la Ñ
-            secondary.frame = CGRect(x: 0, y: b.height * 0.03, width: b.width, height: b.height * 0.27)
-            main.frame = CGRect(x: 2, y: b.height * 0.40, width: b.width - 4, height: b.height * 0.52)
-        } else if !secondary.isHidden {
-            secondary.bounds = CGRect(x: 0, y: 0, width: b.width / 1.7, height: b.height * 0.3)
-            secondary.center = CGPoint(x: b.midX, y: b.midY)
-            main.frame = b.insetBy(dx: 2, dy: 0)
-        } else {
-            main.frame = b.insetBy(dx: 2, dy: 0)
+        let h = b.height
+        layer.cornerRadius = min(h * 0.18, 13)
+        let padX = max(6, h * 0.12)
+        let padBottom = max(5, h * 0.10)
+        switch align {
+        case .bottomLeft, .bottomRight:
+            let labelH = h * 0.40
+            main.frame = CGRect(x: padX, y: h - padBottom - labelH, width: b.width - 2 * padX, height: labelH)
+            icon.frame = CGRect(x: padX, y: padBottom, width: b.width - 2 * padX, height: h - 2 * padBottom)
+        case .center:
+            icon.frame = b
+            if flickPreview {
+                secondary.font = .systemFont(ofSize: h * 0.42, weight: .regular)
+                secondary.frame = b.insetBy(dx: 2, dy: 0)
+            } else if !secondary.isHidden {
+                // símbolo gris centrado al 26 % del alto y letra al 69 % (medido en iPadOS 26)
+                secondary.font = .systemFont(ofSize: h * (bigSecondary ? 0.40 : 0.205), weight: .regular)
+                let sH = h * (bigSecondary ? 0.44 : 0.30)
+                let sC = h * (bigSecondary ? 0.33 : 0.26)
+                secondary.frame = CGRect(x: 0, y: sC - sH / 2, width: b.width, height: sH)
+                let mH = h * 0.50
+                let mC = h * (bigSecondary ? 0.74 : 0.69)
+                main.frame = CGRect(x: 2, y: mC - mH / 2, width: b.width - 4, height: mH)
+            } else {
+                main.frame = b.insetBy(dx: 2, dy: 0)
+            }
         }
     }
 }
@@ -141,21 +161,22 @@ final class AccentPopup: UIView {
         super.init(frame: .zero)
         self.options = options
         self.theme = theme
-        backgroundColor = theme.keyBg
-        layer.cornerRadius = 10
+        backgroundColor = theme.popupBg
+        layer.cornerRadius = 14
         layer.cornerCurve = .continuous
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.25
-        layer.shadowRadius = 6
+        layer.shadowRadius = 8
         layer.shadowOffset = CGSize(width: 0, height: 2)
         isUserInteractionEnabled = false
         for (i, o) in options.enumerated() {
             let l = UILabel(frame: CGRect(x: 6 + CGFloat(i) * cell, y: 6, width: cell, height: cell * 1.1))
             l.text = o
             l.textAlignment = .center
-            l.font = .systemFont(ofSize: 24, weight: .light)
+            l.font = .systemFont(ofSize: cell * 0.45, weight: .regular)
             l.textColor = theme.text
-            l.layer.cornerRadius = 7
+            l.layer.cornerRadius = 9
+            l.layer.cornerCurve = .continuous
             l.layer.masksToBounds = true
             addSubview(l)
             labels.append(l)
