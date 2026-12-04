@@ -8,6 +8,7 @@ final class Lexicon {
     let folded: [[UInt32]]
     let index: [String: Int]
     let byLength: [Int: [Int]]    // longitud (plegada) -> ids de palabras
+    let byLoose: [String: [Int]]  // forma sin tildes ni eñe -> ids (para poner las que faltan)
     var isEmpty: Bool { words.count <= Tok.firstWordId }
 
     init(bundle: Bundle) {
@@ -36,12 +37,17 @@ final class Lexicon {
         folded = w.map { Fold.scalars($0) }
         var idx: [String: Int] = [:]
         var lens: [Int: [Int]] = [:]
+        var loose: [String: [Int]] = [:]
         for (i, word) in w.enumerated() {
             idx[word] = i
-            if i >= Tok.firstWordId { lens[folded[i].count, default: []].append(i) }
+            if i >= Tok.firstWordId {
+                lens[folded[i].count, default: []].append(i)
+                loose[Fold.looseKey(word), default: []].append(i)
+            }
         }
         index = idx
         byLength = lens
+        byLoose = loose
     }
 
     func id(of word: String) -> Int? {

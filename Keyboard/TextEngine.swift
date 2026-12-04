@@ -178,6 +178,10 @@ final class TextEngine {
     /// `touches[j]` es dónde tocaste para la letra j (si se sabe).
     func correction(for typed: String, touches: [CGPoint?], centers: (String) -> [CGPoint], keySize: CGSize) -> String? {
         guard typed.count >= 2, typed.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
+        // primero las tildes y la eñe: el vocabulario sale de la web, donde mucha gente
+        // escribe sin tildes, así que «tambien» o «anos» están en él y sin esto se daban
+        // por buenas
+        if let fix = accentFix(typed) { return fix }
         if isKnown(typed) { return nil }
         let tf = Fold.scalars(typed)
         let n = tf.count
@@ -232,6 +236,54 @@ final class TextEngine {
         return out == typed ? nil : out
     }
 
+    // MARK: tildes y eñe
+
+    /// Tildes que la RAE ya no recomienda: nunca se ponen solas.
+    private static let neverAccent: Set<String> = [
+        "sólo", "éste", "ésta", "éstos", "éstas", "ése", "ésa", "ésos", "ésas",
+        "aquél", "aquélla", "aquéllos", "aquéllas",
+    ]
+    /// Palabras cuya corrección deshizo el usuario (borrando justo después): no se tocan más.
+    private var rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
+
+    /// Pone la tilde o la eñe que falta si en esta frase la forma con ellas es claramente más
+    /// probable que la escrita. Solo añade marcas, nunca quita las que has puesto.
+    ///  - Palabra clara (la forma sin tilde es rara por sí sola: tambien, dia, anos): basta
+    ///    con que la otra sea 3 veces más probable aquí.
+    ///  - Par ambiguo (las dos son corrientes: esta/está, si/sí, el/él, que/qué): hace falta
+    ///    10 veces y que el modelo de idioma haya visto la frase («Juan esta» → «está», pero
+    ///    «esta mañana» se queda).
+    private func accentFix(_ typed: String) -> String? {
+        let low = typed.lowercased()
+        guard !rejected.contains(low), let ids = lexicon.byLoose[Fold.looseKey(low)] else { return nil }
+        let raw = Array(low.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value })
+        let typedId = lexicon.id(of: low)
+        var best: (p: Float, i: Int)?
+        for i in ids where i != typedId {
+            let w = lexicon.words[i]
+            if TextEngine.neverAccent.contains(w) { continue }
+            let v = Array(w.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value })
+            guard v.count == raw.count else { continue }
+            // cada letra igual, o la escrita es la base sin marca de la de la variante
+            var onlyAdds = true
+            for j in 0..<v.count where v[j] != raw[j] {
+                if Fold.looseScalar(Fold.scalar(v[j])) != raw[j] { onlyAdds = false; break }
+            }
+            guard onlyAdds else { continue }
+            let p = wordProb(i)
+            if best == nil || p > best!.p { best = (p, i) }
+        }
+        guard let b = best else { return nil }
+        if let tid = typedId {
+            let ambiguous = lexicon.unigram[tid] >= lexicon.unigram[b.i] * 0.5
+            if ambiguous && nextWord == nil { return nil }     // sin contexto no se arriesga
+            let need: Float = ambiguous ? 10 : 3
+            guard b.p > need * wordProb(tid) else { return nil }
+        }
+        let out = matchCase(display(b.i), like: typed)
+        return out == typed ? nil : out
+    }
+
     private func editDistance(_ a: [UInt32], _ b: [UInt32]) -> Int {
         if a.isEmpty { return b.count }
         if b.isEmpty { return a.count }
@@ -258,6 +310,8 @@ final class TextEngine {
     func learnRejected(_ original: String) {
         user.learn(original, weight: 3)
         UITextChecker.learnWord(original)
+        rejected.insert(original.lowercased())
+        UserDefaults.standard.set(Array(rejected), forKey: "rechazadas")
         version += 1
     }
 
