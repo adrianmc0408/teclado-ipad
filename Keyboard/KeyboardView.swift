@@ -524,7 +524,11 @@ final class KeyboardView: UIView {
         let pop = AccentPopup(options: opts, theme: theme, cell: min(k.frame.width, 56))
         var x = k.frame.minX - 6
         x = max(4, min(x, bounds.width - pop.frame.width - 4))
-        pop.frame.origin = CGPoint(x: x, y: max(-pop.frame.height + 8, k.frame.minY - pop.frame.height - 4))
+        // encima de la tecla, pero sin pasar del borde de arriba de la barra de sugerencias
+        // (más arriba ya no es nuestro y se veía cortada); en la fila de arriba tapa un poco la tecla
+        let minY = -KeyboardViewController.barHeight + 4
+        pop.frame.origin = CGPoint(x: x, y: max(minY, k.frame.minY - pop.frame.height - 4))
+        pop.anchorX = f.last.x
         addSubview(pop)
         popup = pop
         delegate?.kbFeedback(2)

@@ -202,8 +202,18 @@ final class AccentPopup: UIView {
         }
     }
 
+    /// Dónde estaba el dedo al abrirse la ventana. La elección va relativa a ese punto:
+    /// sin mover el dedo queda la primera opción (la más habitual), aunque la ventana se
+    /// haya desplazado para caber junto al borde; cada casilla que se mueve, la siguiente.
+    var anchorX: CGFloat?
+
     func index(forX x: CGFloat) -> Int {
-        let local = x - frame.minX - 6
-        return max(0, min(options.count - 1, Int(floor(local / cell))))
+        let i: Int
+        if let a = anchorX {
+            i = Int(((x - a) / cell).rounded())
+        } else {
+            i = Int(floor((x - frame.minX - 6) / cell))
+        }
+        return max(0, min(options.count - 1, i))
     }
 }
