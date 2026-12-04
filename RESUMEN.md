@@ -76,6 +76,16 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Olvidar una palabra aprendida**: mantener pulsada una sugerencia ofrece «Olvidar «x»» (o avisa si no la ha aprendido de ti). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
 - **Emojis**:
   - Sugerencia en la barra tras una palabra (`Emojis.para`), por orden: el emoji que **tú** sueles poner detrás de esa palabra (2 veces o más; se aprende al ponerlo desde la barra o el panel justo tras la palabra: `parejasEmoji`, entra en la copia y se borra al olvidar la palabra), las risas («jaja…», «jeje…», «xd» → 😂) y las **palabras clave oficiales de Unicode en español** (CLDR `annotations/es.xml` → `Resources/emojis_palabras.tsv` con `modelo/generar_palabras_emoji.py`: 1.115 palabras; nombre del emoji > palabra del nombre > solo palabra clave, y esta última solo con los 100 emojis más usados; fuera las 400 palabras más frecuentes salvo con emoji muy usado y las genéricas como «cara»; prueba también sin la «s» o «es» final). Ya no hay lista escrita a mano. Hasta 3 emojis (de cada fuente hasta 3, unidos sin repetir con `Emojis.juntar`; las palabras clave dan hasta 3 por palabra) que comparten el último hueco de la barra, como en el iPhone: se quita la sugerencia menos probable, nunca la corrección marcada ni lo que has escrito tal cual (`placeEmojis`; la barra tiene 5 botones). Elegida mientras escribes la palabra, la deja tal cual y pone el emoji detrás; tras el espacio, solo el emoji.
+  - **Solo donde usas emojis, como Apple** (en Mail no, en WhatsApp sí). Un teclado de terceros no sabe en qué app
+    está (`_hostBundleID` no va desde iOS 18) ni recibe `conversationContext` (iPadOS 18.4+, para las respuestas
+    inteligentes de Apple: probado en Mensajes y WhatsApp, llega vacío). Sí ve cómo es el campo, y esa «huella»
+    (`fieldKey`: tipo de teclado, intro, mayúsculas, corrección, ortografía, comillas, intro solo con texto, tipo de
+    contenido) distingue Mail (corrección sí, comillas sí, intro siempre), Mensajes (corrección auto, comillas no) y
+    WhatsApp (corrección sí, comillas sí, intro solo con texto). Se cuentan los emojis que pones en cada huella
+    (`Emojis.puesto(en:)`, `camposEmoji`, entra en la copia; la app tiene «Olvidar dónde uso emojis»). Las palabras
+    clave y los tuyos salen si llevas 2 o más en esa huella, si la tecla de intro es «Enviar» o si ya hay un emoji en
+    el texto (`emojisHere`); los del modelo, siempre. Mantener pulsado 🙂 enseña la huella y si salen emojis
+    (`showFieldInfo`; con acceso completo lo copia).
   - Panel con el botón 🙂 a la izquierda de la barra: ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 8 categorías como las de Apple; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
   - **Todos los emojis de Unicode** (`Keyboard/Resources/emojis.tsv`, 1.923 emojis y 1.660 variantes de tono, Unicode 18.0), generados con `modelo/generar_emojis.py` desde `emoji-test.txt` de unicode.org (para actualizar: descargar el nuevo y volver a ejecutarlo). Orden de Unicode, que es el que sigue Apple; caras y personas juntas y actividades antes que viajes, como en el de Apple.
   - Solo se enseña lo que el iPad sabe dibujar: hasta la versión de emoji que trae seguro su iPadOS (17.0: 15.0, 17.4: 15.1, 18.4: 16.0) y los más nuevos si la fuente `AppleColorEmoji` los dibuja como un solo dibujo (`Emojis.dibujable`, CoreText).
@@ -223,13 +233,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 ## Ideas pendientes
 
 - Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
-- **Emojis según el sitio, como Apple** (en Mail no sugiere, en WhatsApp sí). Un teclado de terceros no puede saber
-  la app (`_hostBundleID` ya no va desde iOS 18). Desde iPadOS 18.4 las apps de correo y mensajes pueden dar
-  `conversationContext` (`UIMailConversationContext` / `UIMessageConversationContext`, con `threadIdentifier` y los
-  mensajes) para las respuestas inteligentes; falta ver si llega a nuestro teclado. Prueba: mantener pulsado el botón
-  de emojis enseña qué sabe del campo (`showFieldInfo`, se copia con acceso completo). Si llega: sin palabras clave
-  en correos; si no, aprender por tipo de campo. Luego: palabras clave en inglés (CLDR `en.xml`) e IA con emojis en
-  inglés (tuits en inglés).
+- **Emojis en inglés**: palabras clave con CLDR `en.xml` (según el idioma con el que escribes) e IA con emojis en
+  inglés (reentrenar el modelo inglés con tuits en inglés, como el v7).
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
   más idiomas.

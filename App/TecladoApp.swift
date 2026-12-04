@@ -24,6 +24,7 @@ struct ContentView: View {
     @AppStorage(Ajustes.puntoDoble, store: Store.defaults) private var puntoDoble = true
     @AppStorage(Ajustes.mayusculas, store: Store.defaults) private var mayusculas = true
     @AppStorage(Ajustes.emojis, store: Store.defaults) private var emojis = true
+    @State private var camposOlvidados = false
 
     /// El teclado usa el mismo almacén que la app (lo apunta al aparecer).
     private var compartido: Bool {
@@ -50,6 +51,13 @@ struct ContentView: View {
                     Toggle("Mayúscula al empezar frase", isOn: $mayusculas)
                     Toggle("Punto con doble espacio", isOn: $puntoDoble)
                     Toggle("Sugerir emojis", isOn: $emojis)
+                    if emojis && compartido {
+                        Button(camposOlvidados ? "Olvidado ✓" : "Olvidar dónde uso emojis") {
+                            Store.defaults.removeObject(forKey: Ajustes.camposEmoji)
+                            camposOlvidados = true
+                        }
+                        .disabled(camposOlvidados)
+                    }
                     Toggle("Sonido al pulsar", isOn: $sonido)
                     Toggle("Vibración al pulsar", isOn: $vibracion)
                 } header: {
@@ -57,6 +65,8 @@ struct ContentView: View {
                 } footer: {
                     if compartido {
                         Text("Sin autocorrección la corrección sigue saliendo en la barra, pero el espacio no la pone. "
+                             + "Los emojis por palabras («cerveza» → 🍺) salen donde los usas, como en el iPhone: "
+                             + "en los chats tras poner un par, en el correo no. "
                              + "El sonido y la vibración necesitan «Permitir acceso total».")
                     } else {
                         Text("El teclado todavía no comparte datos con la app: escribe algo con él y vuelve. "

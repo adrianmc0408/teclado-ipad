@@ -12,6 +12,9 @@ enum Ajustes {
 
     static let todos = [sonido, vibracion, correccion, puntoDoble, mayusculas, emojis]
 
+    /// En qué campos pones emojis (no es un ajuste: lo aprende el teclado; la app lo borra).
+    static let camposEmoji = "camposEmoji"
+
     /// Todos vienen activados.
     static func on(_ k: String) -> Bool { Store.defaults.object(forKey: k) as? Bool ?? true }
 }

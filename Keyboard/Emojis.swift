@@ -205,4 +205,30 @@ enum Emojis {
         guard d.removeValue(forKey: plegar(palabra)) != nil else { return }
         Store.defaults.set(d, forKey: tuyosKey)
     }
+
+    // MARK: dónde pones emojis
+
+    /// Como Apple, que sugiere emojis en las apps donde los usas (en WhatsApp sí, en Mail no).
+    /// Un teclado de terceros no sabe en qué app está, pero sí cómo es el campo (tipo de
+    /// teclado, tecla de intro, corrección, comillas...): esa «huella» distingue Mail, Mensajes y
+    /// WhatsApp. Se cuenta cuántos emojis pones en cada huella.
+    private static var campos: [String: Int] {
+        Store.defaults.dictionary(forKey: Ajustes.camposEmoji) as? [String: Int] ?? [:]
+    }
+
+    /// Emojis puestos en campos con esta huella.
+    static func usosEn(_ huella: String) -> Int { campos[huella] ?? 0 }
+
+    /// Con un par de emojis puestos en campos así, se sugieren emojis en ellos.
+    static func usasEn(_ huella: String) -> Bool { usosEn(huella) >= 2 }
+
+    /// Has puesto un emoji en un campo con esta huella.
+    static func puesto(en huella: String) {
+        var d = campos
+        d[huella] = min((d[huella] ?? 0) + 1, 999)
+        if d.count > 200 {   // conserva los campos con más emojis
+            d = Dictionary(uniqueKeysWithValues: d.sorted { $0.value > $1.value }.prefix(150).map { ($0.key, $0.value) })
+        }
+        Store.defaults.set(d, forKey: Ajustes.camposEmoji)
+    }
 }

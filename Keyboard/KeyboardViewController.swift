@@ -644,11 +644,38 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// un espacio: los que sueles poner tú tras la palabra anterior, luego los que predice el
     /// modelo por la frase entera («qué ganas de verte» → 😍) y luego los que van con la
     /// palabra anterior.
+    ///
+    /// Los de las palabras clave y los tuyos solo donde usas emojis (`emojisHere`), como Apple:
+    /// en Mail no, en WhatsApp sí. Los del modelo siempre: en texto serio casi nunca pasan del
+    /// umbral.
     private func emojiSuggestions(word: String) -> [String] {
-        if !word.isEmpty { return Emojis.para(word) }
+        let here = emojisHere
+        if !word.isEmpty { return here ? Emojis.para(word) : [] }
+        guard here else { return Emojis.juntar([engine.nextEmojis()]) }
         let prev = wordBefore(dropping: 0)
         return Emojis.juntar([prev.map { Emojis.tuyosPara($0) } ?? [], engine.nextEmojis(),
                               prev.map { Emojis.para($0) } ?? []])
+    }
+
+    /// La «huella» del campo: cómo lo ha configurado la app. Distingue p. ej. Mail, Mensajes y
+    /// WhatsApp (ver `Emojis.puesto(en:)`).
+    private var fieldKey: String {
+        let p = proxy
+        var parts: [Int] = [(p.keyboardType ?? .default).rawValue, (p.returnKeyType ?? .default).rawValue]
+        parts.append((p.autocapitalizationType ?? .sentences).rawValue)
+        parts.append((p.autocorrectionType ?? .default).rawValue)
+        parts.append((p.spellCheckingType ?? .default).rawValue)
+        parts.append((p.smartQuotesType ?? .default).rawValue)
+        parts.append((p.enablesReturnKeyAutomatically ?? false) ? 1 : 0)
+        let content: String = (p.textContentType ?? nil)?.rawValue ?? ""
+        return parts.map { String($0) }.joined(separator: ".") + "." + content
+    }
+
+    /// ¿Se sugieren emojis aquí? Si has puesto emojis en campos como este, si la tecla de intro
+    /// es «Enviar» (un chat) o si ya hay un emoji en lo que llevas escrito.
+    private var emojisHere: Bool {
+        if Emojis.usasEn(fieldKey) || proxy.returnKeyType == .send { return true }
+        return before.suffix(200).unicodeScalars.contains { $0.properties.isEmojiPresentation }
     }
 
     /// Los emojis van juntos en el último hueco de la barra, como en el iPhone: se quita la
@@ -675,6 +702,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
         proxy.insertText(e + " ")
         Emojis.usado(e)
+        Emojis.puesto(en: fieldKey)
         autoSpace = true
         lastCorrection = nil
         wordTouches = []
@@ -749,13 +777,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             "Teclado: \(kb) · Intro: \(ret) · Contenido: \(content)",
             "Mayús: \(caps) · Corrección: \(corr) · Ortografía: \(spell) · Comillas: \(quotes)",
             "Intro solo con texto: \(autoRet) · Texto antes: \(before.count) letras, \(before.contains("\n") ? "varias líneas" : "una línea") · Doc: \(doc)",
+            "Emojis aquí: \(emojisHere ? "sí" : "no") (\(Emojis.usosEn(fieldKey)) puestos) · Huella: \(fieldKey)",
             "iPadOS \(UIDevice.current.systemVersion)",
         ]
         if hasFullAccess { UIPasteboard.general.string = lines.joined(separator: "\n") }
         bar.set([
             Suggestion(title: "Conv: \(conv)", text: "", dismiss: true),
             Suggestion(title: "\(kb) · \(ret) · \(content)", text: "", dismiss: true),
-            Suggestion(title: hasFullAccess ? "Copiado ✓ (pégalo)" : "Doc \(doc) · \(caps) · \(corr)", text: "", dismiss: true),
+            Suggestion(title: "Emojis aquí: \(emojisHere ? "sí" : "no") (\(Emojis.usosEn(fieldKey)))"
+                       + (hasFullAccess ? " · copiado ✓" : ""), text: "", dismiss: true),
         ])
         barMessageToken += 1
         let tok = barMessageToken
@@ -811,6 +841,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if !w.isEmpty { Emojis.aprender(e, tras: w) }
         proxy.insertText(e)
         Emojis.usado(e)
+        Emojis.puesto(en: fieldKey)
         autoSpace = false
         lastCorrection = nil
         wordTouches = []
