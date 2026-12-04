@@ -147,6 +147,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   Ventaja de la tilde (v4 → v6): «hola que» + tal ×0,1 → ×2,3; «Que» + tal ×0,8 → ×30; «Hola, que» + tal ×1 → ×11;
   «hola qué tal estas» → estás ×0,7 → ×25; «amigo mio» → mío ×4 → ×104. Las reglas fijas siguen para lo que no llega.
   Medido con `probar_tildes.py` en web, v5 (×5): arregla el 82,8 % y estropea el 0,60 % (v4: 79,0 % y 0,43 %).
+  Zonas con v6 (`simular_toques.py --dividido --val ...`, 2.000 palabras, palabras con alguna letra fallada, con los ajustes de `zoneTable`): en chat (`tokens_val_movil.bin`) dedo preciso (0,25) 2,8 % frente a 3,5 % con v4, dedo descuidado (0,35) 14,0 % frente a 15,7 %; en web (`tokens_val.bin`) prácticamente igual: 2,5 % frente a 2,4 % y 14,4 % frente a 13,8 %. La tabla de fuerza y núcleo sigue siendo la buena con v6.
 - Modelos grandes preentrenados (GPT-2 español, Salamandra, Qwen…) no caben en un teclado (memoria, velocidad
   por pulsación). Se habló de usarlos como «profesor» (texto conversacional sintético) pero se aparcó: Adrián casi
   no usa la barra de sugerencias; lo suyo son las zonas y la autocorrección.
