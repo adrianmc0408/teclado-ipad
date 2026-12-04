@@ -251,7 +251,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// tal» → «qué tal»). Se calcula aparte y solo se cambia si mientras tanto no has
     /// escrito nada más; borrar justo después lo deshace como cualquier corrección.
     private func checkPreviousWord(suffix: String) {
-        guard lastCorrection == nil else { return }
+        // si la palabra recién terminada también se corrigió, deshacer devuelve las dos
+        let curOriginal = lastCorrection?.original
         let snap = before
         guard snap.hasSuffix(suffix) else { return }
         let body = String(snap.dropLast(suffix.count))
@@ -268,14 +269,32 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard !prev.isEmpty else { return }
         let head = String(mid.dropLast(1 + prev.count))
         engine.previousAccentFix(head: head, prev: prev, cur: cur) { [weak self] fixed in
-            guard let self = self, self.before == snap, self.lastCorrection == nil else { return }
+            guard let self = self, self.before == snap else { return }
             let tail = " " + cur + suffix
             for _ in 0..<(prev.count + tail.count) { self.proxy.deleteBackward() }
             self.proxy.insertText(fixed + tail)
             self.engine.learn(fixed)
-            self.lastCorrection = (prev, fixed, tail, " " + cur)
+            self.lastCorrection = (prev, fixed, tail, " " + (curOriginal ?? cur))
             self.refreshSuggestions()
         }
+    }
+
+    /// Al cerrar una pregunta con «?» pone la tilde a la palabra que la abre («que haces?» →
+    /// «qué haces?»). Se llama con el «?» ya escrito. Dice si ha cambiado algo.
+    private func checkQuestion() -> Bool {
+        let b = before
+        guard b.hasSuffix("?") else { return false }
+        let body = b.dropLast()
+        var start = body.startIndex
+        if let i = body.lastIndex(where: { ".!?¿\n".contains($0) }) { start = body.index(after: i) }
+        let sentence = String(body[start...])
+        guard sentence.count <= 120, let q = engine.questionFix(sentence) else { return false }
+        let tail = q.after + "?"
+        for _ in 0..<(q.word.count + tail.count) { proxy.deleteBackward() }
+        proxy.insertText(q.fixed + tail)
+        engine.learn(q.fixed)
+        lastCorrection = (q.word, q.fixed, tail, q.after)
+        return true
     }
 
     // MARK: KeyboardViewDelegate
@@ -295,7 +314,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 lastCorrection = nil
             }
             proxy.insertText(text)
-            if ended { checkPreviousWord(suffix: text) }
+            let asked = text == "?" && checkQuestion()
+            if ended && !asked { checkPreviousWord(suffix: text) }
             wordTouches = []
             updateShift()
         }

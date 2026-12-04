@@ -94,6 +94,7 @@ final class TextEngine {
     func setContext(_ before: String) {
         let changed = detectLanguage(before)
         let toks = TextEngine.contextTokens(before)
+        recentTokens = Array(toks.suffix(6))
         for l in langs {
             let ids = TextEngine.ids(toks, l)
             guard let m = l.lm, l.weight >= TextEngine.minLMWeight else {
@@ -305,6 +306,9 @@ final class TextEngine {
         // se daban por buenas. Solo en el idioma en que vas, para no convertir «papa» en
         // «papá» en una frase en inglés.
         let dom = dominant
+        if spanishActive, let fix = TextEngine.estasRule(typed, recentTokens), !rejected.contains(typed.lowercased()) {
+            return matchCase(fix, like: typed)
+        }
         if dom.weight >= 0.5, let fix = accentFix(typed, dom) { return fix }
         // nombres solo de los idiomas en que puedes ir: «rosa» o «luna» son nombres en el
         // vocabulario inglés y no deben ponerse en mayúscula en una frase en español
@@ -380,6 +384,121 @@ final class TextEngine {
         return out == typed ? nil : out
     }
 
+    // MARK: reglas fijas de tildes (español)
+    //
+    // El modelo aprendió de la web, donde «hola que tal», «hola como estas» o «que haces?»
+    // van casi siempre sin tilde (en el corpus, «hola que» sale 5 veces más que «hola
+    // qué»), así que por mucho que se mire el contexto no las pone. Para saludos y
+    // preguntas basta la gramática: estas reglas van antes que el modelo.
+
+    /// Últimos tokens antes de la palabra que escribes (de `setContext`).
+    private var recentTokens: [String] = []
+
+    private var spanishActive: Bool { dominant.code == "es" && dominant.weight >= 0.5 }
+
+    private static let greetings: Set<String> = [
+        "hola", "holaa", "holaaa", "holi", "ola", "buenas", "buenos", "dias", "días", "tardes", "noches",
+        "ey", "eh", "hey", "oye", "oiga", "hello", "hi", "bueno", "venga", "jaja", "jajaja", "jeje",
+    ]
+    private static let sentenceEnds: Set<String> = [".", "!", "?", "¡", "¿", ":", ";", "…", "..."]
+
+    /// Empieza frase: no hay nada antes o lo anterior es un fin de frase.
+    private static func isStart(_ h: [String]) -> Bool {
+        guard let last = h.last else { return true }
+        return sentenceEnds.contains(last)
+    }
+
+    /// Lo anterior es un saludo, quizá con un nombre detrás: «hola», «hola,», «hola juan»,
+    /// «buenas tardes, ana,».
+    private static func afterGreeting(_ h: [String]) -> Bool {
+        var t = h
+        if t.last == "," { t.removeLast() }
+        guard let last = t.last else { return false }
+        if greetings.contains(last) { return true }
+        t.removeLast()
+        if t.last == "," { t.removeLast() }
+        guard let prev = t.last, greetings.contains(prev) else { return false }
+        return last.first?.isLetter == true
+    }
+
+    /// Verbos que van tras «cómo» en un saludo: «hola, como estas» → «cómo».
+    private static let howVerbs: Set<String> = [
+        "estas", "estás", "estais", "estáis", "esta", "está", "estan", "están", "estamos",
+        "andas", "andais", "andáis", "anda", "vas", "va", "vais", "sigues", "sigue", "llevas",
+        "lleváis", "te", "os", "fue", "ha", "has", "habéis",
+    ]
+
+    /// Tilde en la palabra anterior por regla: «que tal» al empezar o tras un saludo,
+    /// «como estás» tras un saludo (al empezar frase, solo con verbos que no pueden ser
+    /// otra cosa: «Como estas cosas…» se queda).
+    private static func greetingRule(_ prev: String, _ cur: String, _ h: [String]) -> String? {
+        let start = isStart(h), greet = afterGreeting(h)
+        if prev == "que", cur == "tal", start || greet { return "qué" }
+        if prev == "como" {
+            if greet, howVerbs.contains(cur) { return "cómo" }
+            if start, ["estás", "estáis", "andas", "andáis", "sigues", "llevas"].contains(cur) { return "cómo" }
+        }
+        return nil
+    }
+
+    /// «estas» o «esta» detrás de «qué tal», «cómo» o «dónde» es el verbo: «estás», «está».
+    private static func estasRule(_ typed: String, _ h: [String]) -> String? {
+        let low = typed.lowercased()
+        guard let last = h.last else { return nil }
+        let before = Array(h.dropLast())
+        let howWhere = ["cómo", "dónde", "adónde"].contains(last)
+            || (["como", "donde"].contains(last) && (isStart(before) || afterGreeting(before)))
+        let whatsUp = last == "tal" && ["qué", "que"].contains(before.last ?? "")
+            && (before.last == "qué" || isStart(Array(before.dropLast())) || afterGreeting(Array(before.dropLast())))
+        switch low {
+        case "estas", "estais": return howWhere || whatsUp ? (low == "estas" ? "estás" : "estáis") : nil
+        case "esta", "estan": return howWhere ? (low == "esta" ? "está" : "están") : nil
+        default: return nil
+        }
+    }
+
+    private static let interrogatives: [String: String] = [
+        "que": "qué", "como": "cómo", "donde": "dónde", "adonde": "adónde", "cuando": "cuándo",
+        "quien": "quién", "quienes": "quiénes", "cual": "cuál", "cuales": "cuáles",
+        "cuanto": "cuánto", "cuanta": "cuánta", "cuantos": "cuántos", "cuantas": "cuántas",
+    ]
+    private static let wordRegex = try! NSRegularExpression(pattern: "[\\p{L}']+")
+
+    /// Al cerrar una pregunta con «?», la palabra que la abre lleva tilde: «que haces?» →
+    /// «qué haces?», «hola, como vas?» → «cómo», «por que no vienes?» → «por qué».
+    /// `sentence` es la pregunta sin el «?» (desde el último fin de frase o «¿»). Devuelve la
+    /// palabra tal como está, la corregida y lo que va detrás de ella.
+    func questionFix(_ sentence: String) -> (word: String, fixed: String, after: String)? {
+        guard spanishActive else { return nil }
+        let ns = sentence as NSString
+        let ms = TextEngine.wordRegex.matches(in: sentence, range: NSRange(location: 0, length: ns.length))
+        guard !ms.isEmpty else { return nil }
+        func w(_ i: Int) -> String { ns.substring(with: ms[i].range).lowercased() }
+        func commaAfter(_ i: Int) -> Bool {
+            guard i + 1 < ms.count else { return false }
+            let end = ms[i].range.location + ms[i].range.length
+            return ns.substring(with: NSRange(location: end, length: ms[i + 1].range.location - end)).contains(",")
+        }
+        // antes de la pregunta solo puede haber texto que no sean palabras («¿», espacios)
+        let lead = ns.substring(to: ms[0].range.location)
+        guard lead.allSatisfy({ $0.isWhitespace || $0 == "¿" || $0 == "¡" }) else { return nil }
+        var k = 0
+        if TextEngine.greetings.contains(w(0)) {
+            k = 1
+            // un nombre tras el saludo: «hola juan, que tal?»
+            if k + 1 < ms.count, commaAfter(k), TextEngine.interrogatives[w(k)] == nil { k += 1 }
+        }
+        guard k < ms.count else { return nil }
+        if w(k) == "por", k + 1 < ms.count, w(k + 1) == "que" { k += 1 }
+        let low = w(k)
+        guard let fix = TextEngine.interrogatives[low], !rejected.contains(low) else { return nil }
+        // «que si vienes?», «que sí?»: es el «que» de repetir lo dicho
+        if low == "que", k + 1 < ms.count, ["si", "sí"].contains(w(k + 1)) { return nil }
+        let word = ns.substring(with: ms[k].range)
+        let after = ns.substring(from: ms[k].range.location + ms[k].range.length)
+        return (word, matchCase(fix, like: word), after)
+    }
+
     // MARK: tildes, eñe, apóstrofos y nombres
 
     /// Tildes que la RAE ya no recomienda: nunca se ponen solas.
@@ -440,6 +559,12 @@ final class TextEngine {
     func previousAccentFix(head: String, prev: String, cur: String, completion: @escaping (String) -> Void) {
         let l = dominant
         let low = prev.lowercased()
+        // saludos y preguntas: el modelo los aprendió de la web, casi siempre sin tilde
+        if spanishActive, !rejected.contains(low),
+           let r = TextEngine.greetingRule(low, cur.lowercased(), TextEngine.contextTokens(head)) {
+            completion(matchCase(r, like: prev))
+            return
+        }
         guard l.weight >= 0.5, let m = l.lm, !rejected.contains(low),
               let tid = l.lexicon.id(of: low), let cid = l.lexicon.id(of: cur.lowercased()),
               let group = l.lexicon.byLoose[Fold.looseKey(low)] else { return }
