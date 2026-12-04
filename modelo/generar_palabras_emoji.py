@@ -109,7 +109,12 @@ def main():
         # es de los emojis más usados («gracias» → 🙏)
         if mejor[0] == 1 and usados.get(mejor[1], 999) >= 100:
             continue
-        out.append(f"{w}\t{orden[mejor[1]][1]}")
+        # hasta 3 (la barra los enseña juntos en el último hueco), con las mismas condiciones
+        cs = sorted(cs, key=lambda c: (-c[0], usados.get(c[1], 999), orden[c[1]][0]))
+        elegidos = [k for p, k in cs
+                    if (p >= 2 or usados.get(k, 999) < 100)
+                    and (w not in comunes or usados.get(k, 999) < 60)][:3]
+        out.append(f"{w}\t" + " ".join(orden[k][1] for k in elegidos))
     dst = os.path.join(res, "emojis_palabras.tsv")
     with open(dst, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")

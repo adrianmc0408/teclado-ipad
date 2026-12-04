@@ -119,39 +119,55 @@ enum Emojis {
 
     // MARK: sugerencia tras una palabra
 
-    /// El emoji que va con una palabra, si hay uno claro. Por orden: el que sueles poner tú
-    /// detrás de ella, las risas («jajaja» → 😂) y las palabras clave oficiales de Unicode en
-    /// español («cerveza» → 🍺; `Resources/emojis_palabras.tsv`, generado con
+    /// Los emojis (hasta 3) que van con una palabra. Por orden: los que sueles poner tú detrás
+    /// de ella, las risas («jajaja» → 😂 🤣 😆) y las palabras clave oficiales de Unicode en
+    /// español («cerveza» → 🍺 🍻; `Resources/emojis_palabras.tsv`, generado con
     /// `modelo/generar_palabras_emoji.py`). Con el tono de piel que elegiste.
-    static func para(_ palabra: String) -> String? {
+    static func para(_ palabra: String) -> [String] {
         let w = plegar(palabra)
-        guard w.count >= 2 else { return nil }
-        if let e = tuyo(w) { return conTono(e) }
-        for r in ["jaja", "jeje", "jiji", "haha", "jsjs", "jajs", "xdd"] where w.hasPrefix(r) { return "😂" }
-        if w == "xd" { return "😂" }
+        guard w.count >= 2 else { return [] }
+        var out = tuyosDe(w)
+        if ["jaja", "jeje", "jiji", "haha", "jsjs", "jajs", "xdd"].contains(where: { w.hasPrefix($0) }) || w == "xd" {
+            out += ["😂", "🤣", "😆"]
+        }
         for v in [w, w.hasSuffix("s") ? String(w.dropLast()) : "", w.hasSuffix("es") ? String(w.dropLast(2)) : ""]
             where v.count >= 3 {
-            if let e = porPalabra[v] { return conTono(e) }
+            if let es = porPalabra[v] { out += es; break }
         }
-        return nil
+        return juntar([out])
     }
 
-    /// Solo el que sueles poner tú detrás de la palabra (va antes que lo que diga el modelo).
-    static func tuyoPara(_ palabra: String) -> String? {
-        tuyo(plegar(palabra)).map { conTono($0) }
+    /// Solo los que sueles poner tú detrás de la palabra (van antes que lo que diga el modelo).
+    static func tuyosPara(_ palabra: String) -> [String] {
+        juntar([tuyosDe(plegar(palabra))])
+    }
+
+    /// Une listas por orden, sin repetir (👍 y 👍🏽 son el mismo), con tu tono y hasta 3.
+    static func juntar(_ listas: [[String]]) -> [String] {
+        var out: [String] = []
+        var vistos = Set<String>()
+        for l in listas {
+            for e in l {
+                let base = item(e)?.base ?? e
+                guard vistos.insert(base).inserted else { continue }
+                out.append(conTono(base))
+                if out.count == 3 { return out }
+            }
+        }
+        return out
     }
 
     private static func plegar(_ w: String) -> String {
         w.lowercased().folding(options: .diacriticInsensitive, locale: nil)
     }
 
-    private static let porPalabra: [String: String] = {
+    private static let porPalabra: [String: [String]] = {
         guard let url = Bundle(for: TextEngine.self).url(forResource: "emojis_palabras", withExtension: "tsv"),
               let txt = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
-        var d: [String: String] = [:]
+        var d: [String: [String]] = [:]
         for l in txt.components(separatedBy: .newlines) {
             let f = l.components(separatedBy: "\t")
-            if f.count == 2 { d[f[0]] = f[1] }
+            if f.count == 2 { d[f[0]] = f[1].split(separator: " ").map(String.init) }
         }
         return d
     }()
@@ -163,10 +179,10 @@ enum Emojis {
         Store.defaults.dictionary(forKey: tuyosKey) as? [String: [String: Int]] ?? [:]
     }
 
-    /// El que más pones detrás de la palabra (2 veces o más).
-    private static func tuyo(_ w: String) -> String? {
-        guard let m = tuyos[w], let best = m.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
-        return best.key
+    /// Los que más pones detrás de la palabra (2 veces o más), del más usado al menos.
+    private static func tuyosDe(_ w: String) -> [String] {
+        guard let m = tuyos[w] else { return [] }
+        return m.filter { $0.value >= 2 }.sorted { $0.value > $1.value }.map { $0.key }
     }
 
     /// Has puesto `e` justo detrás de `palabra` (desde la barra o el panel).

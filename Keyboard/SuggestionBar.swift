@@ -1,6 +1,7 @@
 import UIKit
 
-/// Barra de predicción de arriba: tres sugerencias, el botón de emojis y el de pegar.
+/// Barra de predicción de arriba: tres huecos, el botón de emojis y el de pegar. Si hay
+/// emojis sugeridos (van al final de la lista), comparten el último hueco, como en el iPhone.
 final class SuggestionBar: UIView {
     var onPick: ((Suggestion) -> Void)?
     var onPaste: (() -> Void)?
@@ -22,7 +23,7 @@ final class SuggestionBar: UIView {
         // casi transparente y no .clear: iOS no entrega los toques en zonas transparentes de
         // un teclado de terceros (la franja de abajo de la barra es del teclado, ver KeyboardView)
         backgroundColor = KeyboardView.touchableClear
-        for i in 0..<3 {
+        for i in 0..<5 {      // hasta 3 palabras, o 2 palabras y 3 emojis
             let b = UIButton(type: .custom)
             b.tag = i
             b.titleLabel?.lineBreakMode = .byTruncatingTail
@@ -65,7 +66,8 @@ final class SuggestionBar: UIView {
                 let it = items[i]
                 b.isHidden = false
                 b.setTitle(it.title, for: .normal)
-                b.titleLabel?.font = .systemFont(ofSize: 18, weight: it.highlighted ? .semibold : .regular)
+                b.titleLabel?.font = it.emoji ? .systemFont(ofSize: 25)
+                    : .systemFont(ofSize: 18, weight: it.highlighted ? .semibold : .regular)
                 b.setTitleColor(theme.barText, for: .normal)
                 b.backgroundColor = it.highlighted ? theme.barHighlight : .clear
             } else {
@@ -90,11 +92,23 @@ final class SuggestionBar: UIView {
         let total = min(b.width - 2 * side - 16, 720)
         let x0 = (b.width - total) / 2
         let w = total / 3
+        let words = min(3, items.prefix { !$0.emoji }.count)
+        let emojis = words < 3 ? min(3, items.count - words) : 0
         for (i, btn) in buttons.enumerated() {
-            btn.frame = CGRect(x: x0 + CGFloat(i) * w + 3, y: 5, width: w - 6, height: b.height - 10)
+            if i < words {
+                btn.frame = CGRect(x: x0 + CGFloat(i) * w + 3, y: 5, width: w - 6, height: b.height - 10)
+            } else if i < words + emojis {
+                // los emojis, repartidos en el último hueco
+                let ew = w / CGFloat(emojis)
+                btn.frame = CGRect(x: x0 + 2 * w + CGFloat(i - words) * ew + 2, y: 5, width: ew - 4, height: b.height - 10)
+            } else {
+                btn.isHidden = true
+            }
         }
+        func occupied(_ s: Int) -> Bool { s < words || (s == 2 && emojis > 0) }
+        func lit(_ s: Int) -> Bool { s < words && items[s].highlighted }
         for (i, v) in separators.enumerated() {
-            let visible = i + 1 < items.count && !items[i].highlighted && !items[i + 1].highlighted
+            let visible = occupied(i) && occupied(i + 1) && !lit(i) && !lit(i + 1)
             v.isHidden = !visible
             v.frame = CGRect(x: x0 + CGFloat(i + 1) * w - 0.5, y: b.height * 0.28, width: 1, height: b.height * 0.44)
         }

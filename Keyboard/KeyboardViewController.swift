@@ -74,6 +74,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onPaste = { [weak self] in self?.paste() }
         bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
         bar.onLongPress = { [weak self] s in self?.offerForget(s) }
+        // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
+        DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀") }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
         // nombres de tus contactos y tus sustituciones de texto (lo único del iPad que
         // iPadOS deja leer a un teclado; lo que aprendió el de Apple es privado)
@@ -339,8 +341,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         var sugs = engine.suggestions(prefix: word, correction: corr)
         // sin autocorrección la corrección se ofrece, pero el espacio no la pone
         if !autocorrectOn { for i in sugs.indices { sugs[i].highlighted = false } }
-        if Ajustes.on(Ajustes.emojis), let e = emojiSuggestion(word: word) {
-            placeEmoji(e, in: &sugs)
+        if Ajustes.on(Ajustes.emojis) {
+            placeEmojis(emojiSuggestions(word: word), in: &sugs)
         }
         bar.set(sugs)
         // (el botón de pegar ya lo pone iPadOS en su barra: deshacer, rehacer, pegar)
@@ -637,23 +639,26 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         refreshSuggestions()
     }
 
-    /// El emoji para la barra. Escribiendo una palabra: el que va con ella. Tras un espacio:
-    /// el que sueles poner tú tras la palabra anterior, si no el que predice el modelo por la
-    /// frase entera («qué ganas de verte» → 😍) y si no el que va con la palabra anterior.
-    private func emojiSuggestion(word: String) -> String? {
+    /// Los emojis para la barra (hasta 3). Escribiendo una palabra: los que van con ella. Tras
+    /// un espacio: los que sueles poner tú tras la palabra anterior, luego los que predice el
+    /// modelo por la frase entera («qué ganas de verte» → 😍) y luego los que van con la
+    /// palabra anterior.
+    private func emojiSuggestions(word: String) -> [String] {
         if !word.isEmpty { return Emojis.para(word) }
         let prev = wordBefore(dropping: 0)
-        if let p = prev, let e = Emojis.tuyoPara(p) { return e }
-        if let e = engine.nextEmoji() { return Emojis.conTono(e) }
-        return prev.flatMap { Emojis.para($0) }
+        return Emojis.juntar([prev.map { Emojis.tuyosPara($0) } ?? [], engine.nextEmojis(),
+                              prev.map { Emojis.para($0) } ?? []])
     }
 
-    /// Emoji en la barra en vez de la sugerencia menos probable (nunca en vez de la
-    /// corrección marcada ni de lo que has escrito tal cual).
-    private func placeEmoji(_ e: String, in s: inout [Suggestion]) {
-        let em = Suggestion(title: e, text: e, emoji: true)
-        if s.count < 3 { s.append(em); return }
-        if let i = s.lastIndex(where: { !$0.highlighted && !$0.quoted }) { s[i] = em }
+    /// Los emojis van juntos en el último hueco de la barra, como en el iPhone: se quita la
+    /// sugerencia menos probable (nunca la corrección marcada ni lo que has escrito tal cual).
+    private func placeEmojis(_ es: [String], in s: inout [Suggestion]) {
+        guard !es.isEmpty else { return }
+        if s.count >= 3 {
+            guard let i = s.lastIndex(where: { !$0.highlighted && !$0.quoted }) else { return }
+            s.remove(at: i)
+        }
+        s += es.map { Suggestion(title: $0, text: $0, emoji: true) }
     }
 
     /// Emoji de la barra: va detrás de la palabra («gracias 🙏 »), que se queda como está.

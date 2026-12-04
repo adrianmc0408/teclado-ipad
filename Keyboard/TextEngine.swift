@@ -957,20 +957,20 @@ final class TextEngine {
     /// Probabilidad mínima para enseñar el emoji que predice el modelo (modelo/probar_emojis.py).
     static let emojiThreshold: Float = 0.005
 
-    /// El emoji que el modelo ve más probable como siguiente «palabra» (tras un espacio),
-    /// si pasa del umbral: «qué ganas de verte» → 😍.
-    func nextEmoji() -> String? {
-        var best: (Float, String)?
+    /// Los emojis (hasta 3) que el modelo ve más probables como siguiente «palabra» (tras un
+    /// espacio) y pasan del umbral: «qué ganas de verte» → 😍 😭 🥺.
+    func nextEmojis() -> [String] {
+        var top: [(Float, String)] = []
         for l in langs {
             guard let nw = l.nextWord else { continue }
             let end = min(nw.count, l.lexicon.words.count)
             guard l.lexicon.firstEmojiId < end else { continue }
             for i in l.lexicon.firstEmojiId..<end {
                 let p = nw[i] * l.weight
-                if p >= TextEngine.emojiThreshold, best == nil || p > best!.0 { best = (p, l.lexicon.display[i]) }
+                if p >= TextEngine.emojiThreshold { top.append((p, l.lexicon.display[i])) }
             }
         }
-        return best?.1
+        return top.sorted { $0.0 > $1.0 }.prefix(3).map { $0.1 }
     }
 
     /// Si es una palabra que ha aprendido de ti (o que pediste no corregir).
