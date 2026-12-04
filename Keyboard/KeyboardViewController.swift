@@ -341,12 +341,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         updateHeight()
     }
 
-    /// Alto intermedio mientras se divide o se junta (0 = completo, 1 = dividido).
+    /// Alto mientras se divide o se junta: el mayor de los dos modos, fijo durante todo el
+    /// gesto (las teclas van pegadas abajo, así nada se corta). Cambiar el alto en cada
+    /// fotograma obliga a iPadOS a redimensionar la ventana del teclado y la app de detrás,
+    /// y la animación iba a trompicones. Al terminar, updateHeight() pone el del modo final.
     func kbMorphHeight(_ progress: CGFloat) {
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let hf = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: false)
         let hs = KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: true)
-        let target = (hf + (hs - hf) * progress).rounded()
+        let target = max(hf, hs).rounded()
         if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }
 

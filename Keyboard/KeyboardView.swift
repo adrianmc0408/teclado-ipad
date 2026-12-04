@@ -347,9 +347,10 @@ final class KeyboardView: UIView {
                 delegate?.kbFeedback(2)
                 f.outcome = Diag.special
                 shift = shift == .locked ? .off : .locked
-            case .tab:
+            case .tab, .dismiss:
                 delegate?.kbFeedback(2)
-                // mantener el tabulador 1,5 s activa o quita el diagnóstico de toques
+                // mantener 1,5 s el tabulador o la tecla de ocultar (esta está también en el
+                // dividido) activa o quita el diagnóstico de toques
                 f.timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self, weak f] _ in
                     guard let self = self, let f = f, f.mode == .tap else { return }
                     f.mode = .consumed
@@ -358,7 +359,7 @@ final class KeyboardView: UIView {
                     self.delegate?.kbFeedback(2)
                     self.toast(self.diagnostico ? "Diagnóstico de toques activado" : "Diagnóstico desactivado")
                 }
-            case .enter, .dismiss, .globe, .splitToggle:
+            case .enter, .globe, .splitToggle:
                 delegate?.kbFeedback(2)
             }
         }
@@ -642,7 +643,8 @@ final class KeyboardView: UIView {
     private func setMorph(progress p: CGFloat, resize: Bool = true) {
         guard let mo = morph else { return }
         mo.progress = p
-        // el teclado crece o encoge a la vez que los dedos
+        // durante el gesto el teclado tiene el alto del mayor de los dos modos (solo cambia
+        // la primera vez); las teclas se colocan desde abajo
         if resize { delegate?.kbMorphHeight(p) }
         let h = bounds.height
         for it in mo.items {
@@ -680,6 +682,7 @@ final class KeyboardView: UIView {
                 self.delegate?.kbModeChanged(split: wantSplit)
             } else {
                 self.rebuild()
+                self.delegate?.kbModeChanged(split: self.split)   // vuelve al alto de su modo
             }
             self.delegate?.kbFeedback(2)
         })
@@ -704,7 +707,8 @@ final class KeyboardView: UIView {
 
     // MARK: diagnóstico de toques
     //
-    // Se activa o desactiva manteniendo pulsado el tabulador 1,5 s. Cada toque deja un punto
+    // Se activa o desactiva manteniendo pulsado 1,5 s el tabulador o la tecla de ocultar el
+    // teclado (la única de las dos que hay en el dividido). Cada toque deja un punto
     // durante unos segundos, con un color según lo que pasó con él:
     //   verde: escribió su carácter      amarillo: escribió el carácter de deslizar (número...)
     //   azul: tecla especial             morado: gesto (dos dedos, trackpad, acentos)
