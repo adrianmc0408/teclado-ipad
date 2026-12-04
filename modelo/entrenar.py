@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from comun import (DATOS, EOS, FIRST_WORD_ID, MODELO, NUM, SALIDA, UNK, VOCAB,
+from comun import (DATOS, EOS, FIRST_WORD_ID, IDIOMA, MODELO, NUM, SALIDA, UNK, VOCAB,
                    progreso, read_vocab, tokenize, write_model)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -116,6 +116,9 @@ def evaluate(model, val, args, device, amp, n=40):
 # ------------------------------------------------------------------- ejemplos
 FRASES = ["Mañana por la", "Hola, ¿qué tal", "Te llamo cuando", "Muchas gracias por",
           "No sé si", "Nos vemos en el", "¿Has visto la", "Estoy muy"]
+if IDIOMA == "en":
+    FRASES = ["See you", "Thank you so", "I don't know", "Let me know if",
+              "What time is the", "I'm going to", "Have you seen the", "I'll call you"]
 
 
 @torch.no_grad()

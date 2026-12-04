@@ -81,6 +81,16 @@ final class UserLexicon {
         save()
     }
 
+    /// Le quita un punto (como hace Android al deshacer una corrección: la palabra que puso
+    /// pierde lo que había ganado al ponerla).
+    func unlearn(_ word: String) {
+        let w = word.lowercased()
+        guard let c = counts[w] else { return }
+        counts[w] = c > 1 ? c - 1 : nil
+        dirty += 1
+        if dirty >= 10 { save() }
+    }
+
     func save() {
         if counts.count > 20000 {   // conserva las más usadas
             let keep = counts.sorted { $0.value > $1.value }.prefix(15000)

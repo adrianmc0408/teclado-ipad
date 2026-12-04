@@ -12,8 +12,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     /// Letras de la palabra actual con el punto donde se tocaron.
     private var wordTouches: [(char: String, point: CGPoint?, frame: CGRect?)] = []
-    /// Última autocorrección, para deshacerla con borrar.
-    private var lastCorrection: (original: String, corrected: String, suffix: String)?
+    /// Última autocorrección, para deshacerla con borrar. `keep` es lo que va detrás de la
+    /// palabra y se vuelve a poner al deshacer (« tal» si se corrigió «que» al escribir «tal»).
+    private var lastCorrection: (original: String, corrected: String, suffix: String, keep: String)?
+    /// Texto tras deshacer una tilde puesta en la palabra anterior: ahí no se vuelve a poner.
+    private var noRetroAt: String?
     private var lastSpace: TimeInterval = 0
 
     static let barHeight: CGFloat = 44
@@ -229,7 +232,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                      keySize: kb.keySize) {
             for _ in 0..<word.count { proxy.deleteBackward() }
             proxy.insertText(c)
-            lastCorrection = (word, c, suffix)
+            lastCorrection = (word, c, suffix, "")
             engine.learn(c)
             return c
         }
@@ -244,6 +247,37 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         return word
     }
 
+    /// Con la palabra recién terminada se mira si a la anterior le faltaba la tilde («que
+    /// tal» → «qué tal»). Se calcula aparte y solo se cambia si mientras tanto no has
+    /// escrito nada más; borrar justo después lo deshace como cualquier corrección.
+    private func checkPreviousWord(suffix: String) {
+        guard lastCorrection == nil else { return }
+        let snap = before
+        guard snap.hasSuffix(suffix) else { return }
+        let body = String(snap.dropLast(suffix.count))
+        guard body != noRetroAt else { return }
+        noRetroAt = nil
+        func trailingWord(_ s: String) -> String {
+            String(s.reversed().prefix { $0.isLetter || $0 == "'" }.reversed())
+        }
+        let cur = trailingWord(body)
+        guard !cur.isEmpty else { return }
+        let mid = body.dropLast(cur.count)
+        guard mid.hasSuffix(" "), !mid.hasSuffix("  ") else { return }
+        let prev = trailingWord(String(mid.dropLast()))
+        guard !prev.isEmpty else { return }
+        let head = String(mid.dropLast(1 + prev.count))
+        engine.previousAccentFix(head: head, prev: prev, cur: cur) { [weak self] fixed in
+            guard let self = self, self.before == snap, self.lastCorrection == nil else { return }
+            let tail = " " + cur + suffix
+            for _ in 0..<(prev.count + tail.count) { self.proxy.deleteBackward() }
+            self.proxy.insertText(fixed + tail)
+            self.engine.learn(fixed)
+            self.lastCorrection = (prev, fixed, tail, " " + cur)
+            self.refreshSuggestions()
+        }
+    }
+
     // MARK: KeyboardViewDelegate
 
     func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?) {
@@ -253,13 +287,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             wordTouches.append((text, point, key?.frame))
             lastCorrection = nil
         } else {
+            var ended = false
             if [".", ",", "?", "!", ";", ":"].contains(text) {
-                applyAutocorrect(suffix: text)
+                ended = applyAutocorrect(suffix: text) != nil
                 if lastCorrection != nil { lastCorrection?.suffix = text }
             } else {
                 lastCorrection = nil
             }
             proxy.insertText(text)
+            if ended { checkPreviousWord(suffix: text) }
             wordTouches = []
             updateShift()
         }
@@ -275,9 +311,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             lastSpace = 0
             lastCorrection = nil
         } else {
-            applyAutocorrect(suffix: " ")
+            let ended = applyAutocorrect(suffix: " ") != nil
             proxy.insertText(" ")
             lastSpace = now
+            if ended { checkPreviousWord(suffix: " ") }
         }
         wordTouches = []
         updateShift()
@@ -298,8 +335,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if repeatCount == 0, let lc = lastCorrection, before.hasSuffix(lc.corrected + lc.suffix) {
             // borrar justo después de una autocorrección la deshace
             for _ in 0..<(lc.corrected.count + lc.suffix.count) { proxy.deleteBackward() }
-            proxy.insertText(lc.original)
-            engine.learnRejected(lc.original)
+            proxy.insertText(lc.original + lc.keep)
+            engine.learnRejected(lc.original, corrected: lc.corrected, deliberate: false)
+            if !lc.keep.isEmpty { noRetroAt = before }
             lastCorrection = nil
             wordTouches = []
             refreshSuggestions()
@@ -381,7 +419,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let word = currentWord()
         for _ in 0..<word.count { proxy.deleteBackward() }
         proxy.insertText(s.text + " ")
-        if s.quoted { engine.learnRejected(s.text) } else { engine.learn(s.text) }
+        if s.quoted {
+            engine.learnRejected(s.text, corrected: nil, deliberate: true)
+        } else {
+            engine.learn(s.text)
+        }
         lastCorrection = nil
         wordTouches = []
         lastSpace = 0

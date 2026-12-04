@@ -7,7 +7,9 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 - Barra espaciadora (o dos dedos) como trackpad para mover el cursor.
 - Acentos con pulsación larga, mayúsculas automáticas, doble espacio = punto, bloqueo de mayúsculas.
 - Autocorrección y sugerencias con un modelo de idioma propio que funciona en el propio iPad: pone las
-  tildes, eñes y apóstrofos que faltan y corrige nombres propios («garcia» → «García»).
+  tildes, eñes y apóstrofos que faltan (también en la palabra anterior al escribir la siguiente: «que tal» →
+  «qué tal») y corrige nombres propios («garcia» → «García»). Borrar justo después deshace la corrección; si
+  deshaces la misma dos veces, aprende tu palabra.
 - Español e inglés a la vez, sin cambiar de idioma: detecta en cuál escribes por las últimas palabras.
 - Zonas de pulsación dinámicas: las teclas probables "crecen" de forma invisible. El teclado aprende cómo
   pulsas (hacia dónde se desvía tu dedo y cuánto) y ajusta la fuerza de las zonas a tu precisión.

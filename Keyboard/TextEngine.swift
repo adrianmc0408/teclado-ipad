@@ -64,6 +64,7 @@ final class TextEngine {
         }
         langs = ls
         normalizeWeights()
+        forgetOldRejections()
         for l in langs {
             let vocabCount = l.lexicon.words.count
             guard let url = bundle.url(forResource: "modelo_\(l.code)", withExtension: "bin") else { continue }
@@ -92,13 +93,9 @@ final class TextEngine {
     /// Texto anterior al cursor, sin la palabra a medio escribir.
     func setContext(_ before: String) {
         let changed = detectLanguage(before)
-        let line = before.components(separatedBy: "\n").last ?? ""
-        let toks = Tok.tokenize(String(line.suffix(400)))
+        let toks = TextEngine.contextTokens(before)
         for l in langs {
-            let ids = toks.map { t -> Int in
-                if t == "<num>" { return Tok.NUM }
-                return l.lexicon.index[t] ?? Tok.UNK
-            }
+            let ids = TextEngine.ids(toks, l)
             guard let m = l.lm, l.weight >= TextEngine.minLMWeight else {
                 if l.nextWord != nil || l.contextIds != [-1] {
                     l.nextWord = nil
@@ -122,6 +119,19 @@ final class TextEngine {
             }
         }
         if changed { version += 1 }
+    }
+
+    /// Lo que ve el modelo: la línea actual, hasta 400 caracteres.
+    private static func contextTokens(_ before: String) -> [String] {
+        let line = before.components(separatedBy: "\n").last ?? ""
+        return Tok.tokenize(String(line.suffix(400)))
+    }
+
+    private static func ids(_ toks: [String], _ l: Language) -> [Int] {
+        toks.map { t -> Int in
+            if t == "<num>" { return Tok.NUM }
+            return l.lexicon.index[t] ?? Tok.UNK
+        }
     }
 
     /// Calcula en qué idioma vas con las últimas palabras escritas: cada una vota según lo
@@ -377,8 +387,13 @@ final class TextEngine {
         "sólo", "éste", "ésta", "éstos", "éstas", "ése", "ésa", "ésos", "ésas",
         "aquél", "aquélla", "aquéllos", "aquéllas",
     ]
-    /// Palabras cuya corrección deshizo el usuario (borrando justo después): no se tocan más.
+    /// Palabras que ya no se corrigen: las elegiste tal cual en la barra o deshiciste su
+    /// corrección dos veces.
     private var rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
+    /// Correcciones deshechas una vez (borrando justo después) y cuándo: puede ser sin querer
+    /// o probando, así que hasta la segunda no cuentan, y una suelta caduca a los 30 días.
+    private var undone = UserDefaults.standard.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
+    private static let undoExpiry: Double = 30 * 24 * 3600
 
     /// Pone la tilde, la eñe o el apóstrofo que falta si en esta frase la forma con ellos es
     /// claramente más probable que la escrita. Solo añade, nunca quita lo que has puesto.
@@ -413,6 +428,46 @@ final class TextEngine {
         }
         let out = matchCase(l.lexicon.display[b.i], like: typed)
         return out == typed ? nil : out
+    }
+
+    /// Tilde en la palabra anterior ahora que se sabe la siguiente: «que» sola no se puede
+    /// decidir, pero «que tal» sí es «qué tal». Compara P(variante | antes) · P(siguiente |
+    /// antes, variante) con lo mismo sin tilde y la pone si es 5 veces más probable. Medido
+    /// con modelo/probar_tildes.py en frases de gente que pone tildes: arregla el 79 % de
+    /// las que faltan (solo con lo anterior, el 62 %) y estropea el 0,43 % de las que iban
+    /// sin tilde (antes el 0,34 %). `head` es el texto antes de `prev`. Solo llama a
+    /// `completion` (en el hilo principal) si hay que cambiarla.
+    func previousAccentFix(head: String, prev: String, cur: String, completion: @escaping (String) -> Void) {
+        let l = dominant
+        let low = prev.lowercased()
+        guard l.weight >= 0.5, let m = l.lm, !rejected.contains(low),
+              let tid = l.lexicon.id(of: low), let cid = l.lexicon.id(of: cur.lowercased()),
+              let group = l.lexicon.byLoose[Fold.looseKey(low)] else { return }
+        let raw = TextEngine.rawScalars(low)
+        let vars = group.filter { i in
+            let w = l.lexicon.words[i]
+            return i != tid && !TextEngine.neverAccent.contains(w) && TextEngine.addsMarks(w, to: raw)
+        }
+        guard !vars.isEmpty else { return }
+        let ctx = TextEngine.ids(TextEngine.contextTokens(head), l)
+        queue.async { [weak self] in
+            let a = m.nextProbs(ctx)
+            func score(_ i: Int) -> Float { log(a[i] + 1e-12) + log(m.nextProbs(ctx + [i])[cid] + 1e-12) }
+            let base = score(tid)
+            var best: (s: Float, i: Int)?
+            for v in vars.sorted(by: { a[$0] > a[$1] }).prefix(3) {
+                let s = score(v)
+                if best == nil || s > best!.s { best = (s, v) }
+            }
+            var out: String?
+            if let b = best, b.s - base > log(5) { out = l.lexicon.display[b.i] }
+            guard let o = out else { return }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                let r = self.matchCase(o, like: prev)
+                if r != prev { completion(r) }
+            }
+        }
     }
 
     /// Nombres propios: «garcia» → «García», «adrian» → «Adrián», «madrid» → «Madrid».
@@ -491,12 +546,42 @@ final class TextEngine {
         version += 1
     }
 
-    func learnRejected(_ original: String) {
-        user.learn(original, weight: 3)
-        UITextChecker.learnWord(original)
-        rejected.insert(original.lowercased())
+    /// Te has quedado con `original` en vez de `corrected`. `deliberate`: lo elegiste en la
+    /// barra de sugerencias (cuenta del todo, se aprende a la primera). Si no, deshiciste la
+    /// corrección borrando, que puede ser sin querer: como en Android, esa vez se respeta y la
+    /// corrección pierde el punto que ganó al ponerla, pero tu palabra no se aprende hasta
+    /// que deshaces la misma otra vez dentro de 30 días.
+    func learnRejected(_ original: String, corrected: String?, deliberate: Bool) {
+        let low = original.lowercased()
+        if let c = corrected, c.lowercased() != low { user.unlearn(c) }
+        let now = Date().timeIntervalSince1970
+        undone = undone.filter { now - $0.value < TextEngine.undoExpiry }
+        if deliberate || undone[low] != nil {
+            user.learn(original, weight: 3)
+            UITextChecker.learnWord(original)
+            rejected.insert(low)
+            undone[low] = nil
+        } else {
+            undone[low] = now
+        }
         UserDefaults.standard.set(Array(rejected), forKey: "rechazadas")
+        UserDefaults.standard.set(undone, forKey: "deshechas2")
         version += 1
+    }
+
+    /// Una sola vez: hasta la 1.0.26 bastaba deshacer una corrección para que la palabra no
+    /// se corrigiera nunca más, y probando el teclado es fácil que se colara alguna.
+    private func forgetOldRejections() {
+        let flag = "rechazadasLimpias1"
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        for w in rejected {
+            UITextChecker.unlearnWord(w)
+            user.forget(w)
+        }
+        rejected = []
+        UserDefaults.standard.set([String](), forKey: "rechazadas")
+        UserDefaults.standard.removeObject(forKey: "deshechas")
+        UserDefaults.standard.set(true, forKey: flag)
     }
 
     func save() { user.save() }
