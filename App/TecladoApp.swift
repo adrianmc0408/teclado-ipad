@@ -18,7 +18,6 @@ struct ContentView: View {
     @State private var importarCarpeta = false
     @State private var aviso = ""
     @State private var refresco = 0
-    @State private var campoDiag = ""
 
     /// El teclado usa el mismo almacén que la app (lo apunta al aparecer).
     private var compartido: Bool {
@@ -52,17 +51,6 @@ struct ContentView: View {
                         .frame(minHeight: 160)
                 }
                 if compartido { copiaAutomatica } else { copiaPorTeclado }
-                Section {
-                    Text("App: " + Store.details).font(.footnote)
-                    Text("Teclado: " + teclado).font(.footnote)
-                    Button("Pedir diagnóstico al teclado") { campoDiag = Backup.diagnosePrompt }
-                    TextField("", text: $campoDiag, axis: .vertical).font(.footnote)
-                } header: {
-                    Text("Datos compartidos (diagnóstico)")
-                } footer: {
-                    Text("Pulsa «Pedir diagnóstico al teclado», toca el campo con el Teclado Dividido y pulsa el botón de su barra: "
-                         + "escribe lo que ve el teclado en su instalación.")
-                }
             }
             .navigationTitle("Teclado Dividido")
             .fileExporter(isPresented: $exportando, document: copia, contentType: .json,
@@ -79,12 +67,6 @@ struct ContentView: View {
             }
             .onAppear { copiaDiaria() }
         }
-    }
-
-    private var teclado: String {
-        _ = refresco
-        if let g = Store.defaults.string(forKey: "grupoTeclado") { return "✓ usa \(g)" }
-        return "todavía no ha aparecido con datos compartidos (escribe algo con él y vuelve)"
     }
 
     // MARK: copia con datos compartidos: la hace la app sola

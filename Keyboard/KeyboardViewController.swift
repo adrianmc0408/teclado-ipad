@@ -305,7 +305,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.showsPaste = false
         // en el campo de copia de seguridad de la app, la barra ofrece copiar o restaurar
         if let a = Backup.action(for: before) {
-            let t = a == .export ? "Copiar lo aprendido" : a == .restore ? "Restaurar lo aprendido" : "Escribir diagnóstico del teclado"
+            let t = a == .export ? "Copiar lo aprendido" : "Restaurar lo aprendido"
             bar.set([Suggestion(title: t, text: "", highlighted: true, action: a)])
             return
         }
@@ -592,11 +592,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     /// Copiar o restaurar lo aprendido (ver Backup). Lo que pasa se escribe en el campo.
     private func backup(_ a: Backup.Action) {
-        if a == .diagnose {
-            proxy.insertText(" → " + Store.details + " · acceso total: " + (hasFullAccess ? "sí" : "no"))
-            refreshSuggestions()
-            return
-        }
         guard hasFullAccess else {
             proxy.insertText(" — activa «Permitir acceso total» en Ajustes para usar el portapapeles")
             return
@@ -608,8 +603,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             guard let json = Backup.export() else { proxy.insertText(" — no se ha podido copiar"); return }
             UIPasteboard.general.string = json
             proxy.insertText(" ✓ copiado. Ahora pulsa «Guardar en Archivos»")
-        case .diagnose:
-            break
         case .restore:
             guard let s = UIPasteboard.general.string, let n = Backup.restore(s) else {
                 proxy.insertText(" — el portapapeles no tiene una copia del teclado")
