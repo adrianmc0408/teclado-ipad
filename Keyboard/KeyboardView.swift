@@ -1,0 +1,490 @@
+import UIKit
+
+enum ShiftState { case off, on, locked }
+
+protocol KeyboardViewDelegate: AnyObject {
+    func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?)
+    func kbDelete(repeatCount: Int)
+    func kbSpace()
+    func kbEnter()
+    func kbDismiss()
+    func kbMoveCursor(_ offset: Int)
+    func kbTrackpad(active: Bool)
+    func kbModeChanged(split: Bool)
+    func kbLayerChanged()
+    func kbLetterProbabilities() -> [String: Float]
+    func kbFeedback(_ kind: Int)    // 0 letra, 1 borrar, 2 modificador
+}
+
+/// El teclado: coloca las teclas, las dibuja y decide qué tecla ha pulsado cada dedo.
+final class KeyboardView: UIView {
+    weak var delegate: KeyboardViewDelegate?
+    let touchModel: TouchModel
+    let globeButton = UIButton(type: .custom)
+
+    var layer_: Layer = .letters { didSet { if oldValue != layer_ { rebuild() } } }
+    var shift: ShiftState = .off { didSet { if oldValue != shift { refreshLabels() } } }
+    var split = false { didSet { if oldValue != split { rebuild() } } }
+    var flicksEnabled = true
+    var theme = Theme(dark: false) { didSet { refreshLabels() } }
+    var enterLabel = "intro" { didSet { if oldValue != enterLabel { refreshLabels() } } }
+    var enterBlue = false { didSet { if oldValue != enterBlue { refreshLabels() } } }
+    var showsGlobe = true { didSet { refreshLabels() } }
+
+    private(set) var keys: [PlacedKey] = []
+    private var caps: [Int: KeyCapView] = [:]
+    private var unit: CGFloat = 60
+    private var rowH: CGFloat = 60
+    private var compact = false
+
+    // MARK: estado de los dedos
+
+    private enum Mode { case tap, flick, accents, trackpad, deleting, consumed }
+    private final class Finger {
+        let touch: UITouch
+        let start: CGPoint
+        let startTime: TimeInterval
+        var last: CGPoint
+        var key: PlacedKey?
+        var mode: Mode = .tap
+        var timer: Timer?
+        var accum: CGFloat = 0
+        var repeats = 0
+        init(_ t: UITouch, _ p: CGPoint) {
+            touch = t; start = p; last = p; startTime = t.timestamp
+        }
+    }
+    private var fingers: [Finger] = []
+    private var lastShiftTap: TimeInterval = 0
+    private var shiftHeld = false
+    private var typedWhileShiftHeld = false
+    private var popup: AccentPopup?
+    private var trackpadOn = false
+
+    init(touchModel: TouchModel) {
+        self.touchModel = touchModel
+        super.init(frame: .zero)
+        isMultipleTouchEnabled = true
+        backgroundColor = .clear
+        addSubview(globeButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: colocación de teclas
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        rebuild()
+    }
+
+    func rebuild() {
+        let b = bounds
+        guard b.width > 10, b.height > 10 else { return }
+        compact = b.width < b.height * 2.6 && b.width < 900   // vertical
+        let gap: CGFloat = compact ? 7 : 9
+        let vgap: CGFloat = compact ? 8 : 10
+        let rows = 4
+        rowH = (b.height - vgap * CGFloat(rows + 1)) / CGFloat(rows)
+        var placed: [PlacedKey] = []
+
+        func placeRow(_ row: [KeyDef], x0: CGFloat, width: CGFloat, y: CGFloat, u: CGFloat) -> [PlacedKey] {
+            let fixed = row.reduce(CGFloat(0)) { $0 + ($1.flex > 0 ? 0 : $1.units * u) }
+            let flexSum = row.reduce(CGFloat(0)) { $0 + $1.flex }
+            let gaps = CGFloat(row.filter { !$0.spacer }.count - 1) * gap
+            let free = max(0, width - fixed - gaps)
+            var x = x0
+            var out: [PlacedKey] = []
+            for def in row {
+                let w = def.flex > 0 ? free * def.flex / max(flexSum, 0.001) : def.units * u
+                if def.spacer { x += w; continue }
+                out.append(PlacedKey(def: def, frame: CGRect(x: x, y: y, width: w, height: rowH)))
+                x += w + gap
+            }
+            return out
+        }
+
+        if !split {
+            let rowsDef = Layouts.full(layer_)
+            let margin: CGFloat = compact ? 6 : 8
+            let width = b.width - 2 * margin
+            // ancho de tecla a partir de la primera fila (10 teclas + borrar de 1,4)
+            unit = (width - 10 * gap) / 11.4
+            for (r, row) in rowsDef.enumerated() {
+                let y = vgap + CGFloat(r) * (rowH + vgap)
+                placed += placeRow(row, x0: margin, width: width, y: y, u: unit)
+            }
+        } else {
+            let s = Layouts.split(layer_)
+            unit = compact ? min(48, b.width * 0.058) : min(58, b.width * 0.047)
+            let margin: CGFloat = 8
+            let leftW = 5.35 * unit + 4 * gap
+            let rightW = 6.4 * unit + 5 * gap
+            for r in 0..<4 {
+                let y = vgap + CGFloat(r) * (rowH + vgap)
+                let lrow = placeRow(s.left[r], x0: margin, width: leftW, y: y, u: unit)
+                let rrow = placeRow(s.right[r], x0: b.width - margin - rightW, width: rightW, y: y, u: unit)
+                placed += lrow + rrow
+                if r < 3 {
+                    // fantasmas a cada lado del hueco central
+                    if let g = s.ghostsLeft[r], let last = lrow.last {
+                        var k = PlacedKey(def: .c(g), frame: CGRect(x: last.frame.maxX + gap, y: y, width: unit, height: rowH))
+                        k.ghost = true
+                        placed.append(k)
+                    }
+                    if let g = s.ghostsRight[r], let first = rrow.first {
+                        var k = PlacedKey(def: .c(g), frame: CGRect(x: first.frame.minX - gap - unit, y: y, width: unit, height: rowH))
+                        k.ghost = true
+                        placed.append(k)
+                    }
+                }
+            }
+        }
+        for i in placed.indices { placed[i].index = i }
+        keys = placed
+        for (_, c) in caps { c.removeFromSuperview() }
+        caps = [:]
+        for k in keys where !k.ghost {
+            let cap = KeyCapView(frame: k.frame)
+            insertSubview(cap, belowSubview: globeButton)
+            caps[k.index] = cap
+        }
+        refreshLabels()
+    }
+
+    func refreshLabels() {
+        let upper = shift != .off
+        for k in keys where !k.ghost {
+            guard let cap = caps[k.index] else { continue }
+            var display = k.def.label
+            var symbol: String?
+            var special = true
+            var blue = false
+            switch k.def.kind {
+            case .char(let s):
+                special = false
+                display = upper && k.def.isLetter ? s.uppercased() : s
+            case .shift:
+                symbol = shift == .locked ? "capslock.fill" : (shift == .on ? "shift.fill" : "shift")
+            case .delete: symbol = "delete.left"
+            case .globe: symbol = "globe"
+            case .dismiss: symbol = "keyboard.chevron.compact.down"
+            case .enter:
+                display = enterLabel
+                blue = enterBlue
+            case .space:
+                special = false
+                display = ""
+            case .layer: break
+            }
+            let flick = flicksEnabled ? k.def.flick : nil
+            cap.configure(def: k.def, display: display, flick: flick, symbol: symbol, special: special,
+                          blue: blue, theme: theme, compact: compact)
+            if case .shift = k.def.kind, shift != .off {
+                cap.backgroundColor = theme.keyBg
+            }
+            cap.setLabelsHidden(trackpadOn)
+            if case .globe = k.def.kind {
+                globeButton.frame = k.frame
+                cap.isHidden = !showsGlobe
+                globeButton.isHidden = !showsGlobe
+            }
+        }
+    }
+
+    // MARK: qué tecla se ha pulsado
+
+    /// Busca la tecla. Las letras usan zonas dinámicas: el área de cada letra crece o
+    /// encoge según lo probable que sea, sin cambiar lo que se ve.
+    private func resolve(_ p: CGPoint) -> PlacedKey? {
+        // teclas especiales: contacto directo
+        for k in keys where !k.ghost && !k.def.isLetter {
+            if k.frame.insetBy(dx: -4, dy: -5).contains(p) {
+                if case .char = k.def.kind {
+                    // signos (coma, punto...) se tratan como letras más abajo
+                } else {
+                    return k
+                }
+            }
+        }
+        let cands = keys.filter {
+            guard $0.def.text != nil, !$0.def.spacer else { return false }
+            return $0.frame.insetBy(dx: -$0.frame.width * 0.7, dy: -$0.frame.height * 0.6).contains(p)
+        }
+        if cands.isEmpty { return nil }
+        // núcleo: si el dedo cae claramente dentro de una tecla visible, es esa
+        for k in cands where !k.ghost {
+            if k.frame.insetBy(dx: k.frame.width * 0.22, dy: k.frame.height * 0.2).contains(p) { return k }
+        }
+        let probs = delegate?.kbLetterProbabilities() ?? [:]
+        let uniform: Float = 1.0 / 27.0
+        var best: PlacedKey?
+        var bestScore = -CGFloat.infinity
+        for k in cands {
+            let ch = k.def.text ?? ""
+            let off = touchModel.offset(for: ch)
+            let cx = k.frame.midX + off.dx * k.frame.width
+            let cy = k.frame.midY + off.dy * k.frame.height
+            let nx = (p.x - cx) / (k.frame.width * 0.5)
+            let ny = (p.y - cy) / (k.frame.height * 0.55)
+            var score = -1.1 * (nx * nx + ny * ny)
+            if k.def.isLetter, !probs.isEmpty {
+                let pr = max(probs[ch] ?? 0, 0.002)
+                score += 0.5 * CGFloat(log(pr / uniform))
+            }
+            if k.ghost { score -= 0.8 }
+            if score > bestScore { bestScore = score; best = k }
+        }
+        return best
+    }
+
+    // MARK: toques
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            let p = t.location(in: self)
+            let f = Finger(t, p)
+            f.key = resolve(p)
+            fingers.append(f)
+            if trackpadOn { f.mode = .consumed; continue }
+            guard let k = f.key else { f.mode = .consumed; continue }
+            press(k, true)
+            switch k.def.kind {
+            case .delete:
+                delegate?.kbFeedback(1)
+                f.mode = .deleting
+                delegate?.kbDelete(repeatCount: 0)
+                f.timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self, weak f] _ in
+                    guard let self = self, let f = f else { return }
+                    f.timer = Timer.scheduledTimer(withTimeInterval: 0.085, repeats: true) { [weak self, weak f] _ in
+                        guard let self = self, let f = f else { return }
+                        f.repeats += 1
+                        self.delegate?.kbDelete(repeatCount: f.repeats)
+                    }
+                }
+            case .shift:
+                delegate?.kbFeedback(2)
+                shiftHeld = true
+                typedWhileShiftHeld = false
+                let now = t.timestamp
+                if shift == .locked { shift = .off }
+                else if shift == .on && now - lastShiftTap < 0.35 { shift = .locked }
+                else if shift == .on { shift = .off }
+                else { shift = .on }
+                lastShiftTap = now
+            case .layer(let l):
+                delegate?.kbFeedback(2)
+                layer_ = l
+                shift = .off
+                delegate?.kbLayerChanged()
+            case .space:
+                delegate?.kbFeedback(0)
+                f.timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self, weak f] _ in
+                    guard let self = self, let f = f, f.mode == .tap else { return }
+                    self.startTrackpad(f)
+                }
+            case .char(let s):
+                delegate?.kbFeedback(0)
+                if let opts = Layouts.accents[s.lowercased()] {
+                    f.timer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self, weak f] _ in
+                        guard let self = self, let f = f, f.mode == .tap else { return }
+                        self.showAccents(f, base: s, options: opts)
+                    }
+                }
+            case .enter, .dismiss, .globe:
+                delegate?.kbFeedback(2)
+            }
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            guard let f = finger(t) else { continue }
+            let p = t.location(in: self)
+            defer { f.last = p }
+            switch f.mode {
+            case .trackpad:
+                f.accum += p.x - f.last.x
+                let step: CGFloat = compact ? 8 : 9
+                let n = Int(f.accum / step)
+                if n != 0 {
+                    delegate?.kbMoveCursor(n)
+                    f.accum -= CGFloat(n) * step
+                }
+            case .accents:
+                if let pop = popup { pop.select(pop.index(forX: p.x)) }
+            case .tap, .flick:
+                guard let k = f.key else { break }
+                let dx = p.x - f.start.x, dy = p.y - f.start.y
+                if case .space = k.def.kind, abs(dx) > 22 {
+                    f.timer?.invalidate()
+                    startTrackpad(f)
+                    break
+                }
+                if flicksEnabled, k.def.flick != nil, !k.ghost {
+                    let flicked = dy > rowH * 0.32 && dy > abs(dx)
+                    if flicked != (f.mode == .flick) {
+                        f.mode = flicked ? .flick : .tap
+                        if flicked { f.timer?.invalidate() }
+                        caps[k.index]?.setFlickPreview(flicked)
+                    }
+                }
+            default: break
+            }
+        }
+        checkTwoFingerGesture()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let ended = fingers.filter { touches.contains($0.touch) }.sorted { $0.startTime < $1.startTime }
+        for f in ended {
+            // los dedos que empezaron antes se escriben primero (orden real de pulsación)
+            for other in fingers where other !== f && other.startTime < f.startTime && isPendingChar(other) {
+                commit(other)
+                other.mode = .consumed
+            }
+            finish(f, commit: true)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for f in fingers where touches.contains(f.touch) { finish(f, commit: false) }
+    }
+
+    private func finger(_ t: UITouch) -> Finger? { fingers.first { $0.touch === t } }
+
+    private func isPendingChar(_ f: Finger) -> Bool {
+        guard f.mode == .tap || f.mode == .flick, let k = f.key, case .char = k.def.kind else { return false }
+        return true
+    }
+
+    private func finish(_ f: Finger, commit doCommit: Bool) {
+        f.timer?.invalidate()
+        f.timer = nil
+        if let k = f.key { press(k, false); if f.mode == .flick { caps[k.index]?.setFlickPreview(false) } }
+        if doCommit { commit(f) }
+        if case .shift? = f.key?.def.kind {
+            shiftHeld = false
+            if typedWhileShiftHeld && shift == .on { shift = .off }
+        }
+        if f.mode == .trackpad { endTrackpad() }
+        if f.mode == .accents { popup?.removeFromSuperview(); popup = nil }
+        f.mode = .consumed
+        fingers.removeAll { $0 === f }
+    }
+
+    private func commit(_ f: Finger) {
+        guard let k = f.key else { return }
+        switch f.mode {
+        case .tap, .flick:
+            switch k.def.kind {
+            case .char(let s):
+                var text = s
+                if f.mode == .flick, let fl = k.def.flick { text = fl }
+                else if shift != .off && k.def.isLetter { text = s.uppercased() }
+                delegate?.kbInsert(text, at: f.start, key: k)
+                afterChar()
+            case .space: delegate?.kbSpace()
+            case .enter: delegate?.kbEnter()
+            case .dismiss: delegate?.kbDismiss()
+            default: break
+            }
+        case .accents:
+            if let pop = popup {
+                let i = pop.index(forX: f.last.x)
+                var text = pop.options[i]
+                if shift != .off { text = text.uppercased() }
+                delegate?.kbInsert(text, at: nil, key: nil)
+                afterChar()
+            }
+        default: break
+        }
+    }
+
+    private func afterChar() {
+        if shiftHeld { typedWhileShiftHeld = true; return }
+        if shift == .on { shift = .off }
+    }
+
+    private func press(_ k: PlacedKey, _ down: Bool) {
+        if k.ghost { return }
+        caps[k.index]?.setPressed(down)
+        if !down, case .shift = k.def.kind, shift != .off { caps[k.index]?.backgroundColor = theme.keyBg }
+    }
+
+    // MARK: acentos
+
+    private func showAccents(_ f: Finger, base: String, options: [String]) {
+        guard let k = f.key else { return }
+        f.mode = .accents
+        let opts = shift != .off ? options.map { $0.uppercased() } : options
+        let pop = AccentPopup(options: opts, theme: theme, cell: min(k.frame.width, 56))
+        var x = k.frame.minX - 6
+        x = max(4, min(x, bounds.width - pop.frame.width - 4))
+        pop.frame.origin = CGPoint(x: x, y: max(-pop.frame.height + 8, k.frame.minY - pop.frame.height - 4))
+        addSubview(pop)
+        popup = pop
+        delegate?.kbFeedback(2)
+    }
+
+    // MARK: barra espaciadora como trackpad
+
+    private func startTrackpad(_ f: Finger) {
+        f.mode = .trackpad
+        trackpadOn = true
+        f.accum = 0
+        for (_, c) in caps { c.setLabelsHidden(true) }
+        delegate?.kbTrackpad(active: true)
+        delegate?.kbFeedback(2)
+    }
+
+    private func endTrackpad() {
+        trackpadOn = false
+        for (_, c) in caps { c.setLabelsHidden(false) }
+        delegate?.kbTrackpad(active: false)
+    }
+
+    // MARK: gestos de dos dedos (dividir / juntar / trackpad)
+
+    private func checkTwoFingerGesture() {
+        let active = fingers.filter { $0.mode == .tap || $0.mode == .flick }
+        guard active.count == 2, !trackpadOn else { return }
+        let a = active[0], b = active[1]
+        guard abs(a.startTime - b.startTime) < 0.25 else { return }
+        let d0 = abs(a.start.x - b.start.x)
+        let d1 = abs(a.last.x - b.last.x)
+        if abs(d1 - d0) > 70 {
+            let wantSplit = d1 > d0
+            for f in active {
+                if let k = f.key { press(k, false); if f.mode == .flick { caps[k.index]?.setFlickPreview(false) } }
+                f.timer?.invalidate()
+                f.mode = .consumed
+            }
+            if wantSplit != split {
+                split = wantSplit
+                delegate?.kbModeChanged(split: wantSplit)
+                delegate?.kbFeedback(2)
+            }
+            return
+        }
+        let ma = CGPoint(x: a.last.x - a.start.x, y: a.last.y - a.start.y)
+        let mb = CGPoint(x: b.last.x - b.start.x, y: b.last.y - b.start.y)
+        if hypot(ma.x, ma.y) > 16, hypot(mb.x, mb.y) > 16, ma.x * mb.x + ma.y * mb.y > 0 {
+            if let k = b.key { press(k, false) }
+            b.timer?.invalidate()
+            b.mode = .consumed
+            if let k = a.key { press(k, false); caps[k.index]?.setFlickPreview(false) }
+            a.timer?.invalidate()
+            startTrackpad(a)
+        }
+    }
+
+    // MARK: ayuda para la autocorrección
+
+    /// Centros de las teclas de una letra (visible y fantasma) para medir distancias.
+    func centers(for letter: String) -> [CGPoint] {
+        keys.filter { $0.def.text == letter }.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+    }
+
+    var keySize: CGSize { CGSize(width: unit, height: rowH) }
+}

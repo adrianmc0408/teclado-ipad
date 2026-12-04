@@ -1,0 +1,340 @@
+import AudioToolbox
+import UIKit
+
+final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate {
+    private let engine = TextEngine.shared
+    private let touchModel = TouchModel()
+    private var kb: KeyboardView!
+    private let bar = SuggestionBar()
+    private var heightConstraint: NSLayoutConstraint?
+    private let defaults = UserDefaults.standard
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    /// Letras de la palabra actual con el punto donde se tocaron.
+    private var wordTouches: [(char: String, point: CGPoint?, frame: CGRect?)] = []
+    /// Última autocorrección, para deshacerla con borrar.
+    private var lastCorrection: (original: String, corrected: String, suffix: String)?
+    private var lastSpace: TimeInterval = 0
+
+    private var proxy: UITextDocumentProxy { textDocumentProxy }
+    private var before: String { proxy.documentContextBeforeInput ?? "" }
+
+    // MARK: ciclo de vida
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        kb = KeyboardView(touchModel: touchModel)
+        kb.delegate = self
+        kb.split = defaults.bool(forKey: "dividido")
+        kb.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        kb.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        view.addSubview(kb)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: view.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 52),
+            kb.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            kb.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            kb.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            kb.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        let h = view.heightAnchor.constraint(equalToConstant: 370)
+        h.priority = UILayoutPriority(999)
+        h.isActive = true
+        heightConstraint = h
+
+        bar.onPick = { [weak self] s in self?.pick(s) }
+        bar.onPaste = { [weak self] in self?.paste() }
+        engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        switch proxy.keyboardType ?? .default {
+        case .numberPad, .decimalPad, .numbersAndPunctuation, .phonePad, .asciiCapableNumberPad:
+            kb.layer_ = .numbers
+        default:
+            kb.layer_ = .letters
+        }
+        updateAppearance()
+        updateShift()
+        refreshSuggestions()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        engine.save()
+        touchModel.save()
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        updateHeight()
+    }
+
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        updateAppearance()
+        if !kbTrackpadActive {
+            updateShift()
+            refreshSuggestions()
+        }
+    }
+
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        if !kbTrackpadActive { wordTouches = []; refreshSuggestions() }
+    }
+
+    private func updateHeight() {
+        let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        let landscape = w > 1000
+        let split = kb?.split ?? false
+        let target: CGFloat = landscape ? (split ? 340 : 370) : (split ? 300 : 312)
+        if heightConstraint?.constant != target { heightConstraint?.constant = target }
+    }
+
+    private func updateAppearance() {
+        let dark = proxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
+        if kb.theme.dark != dark {
+            kb.theme = Theme(dark: dark)
+            bar.theme = Theme(dark: dark)
+        }
+        kb.showsGlobe = needsInputModeSwitchKey
+        let (label, blue): (String, Bool) = {
+            switch self.proxy.returnKeyType ?? .default {
+            case .go: return ("ir", true)
+            case .google, .search, .yahoo: return ("buscar", true)
+            case .join: return ("unirse", true)
+            case .next: return ("siguiente", false)
+            case .route: return ("ruta", true)
+            case .send: return ("enviar", true)
+            case .done: return ("OK", true)
+            case .emergencyCall: return ("SOS", true)
+            case .continue: return ("continuar", true)
+            default: return ("intro", false)
+            }
+        }()
+        kb.enterLabel = label
+        kb.enterBlue = blue
+    }
+
+    // MARK: texto
+
+    private func currentWord() -> String {
+        var chars: [Character] = []
+        for ch in before.reversed() {
+            if ch.isLetter || ch == "'" { chars.append(ch) } else { break }
+        }
+        return String(chars.reversed())
+    }
+
+    private func shouldAutoCap() -> Bool {
+        switch proxy.autocapitalizationType ?? .sentences {
+        case .none: return false
+        case .allCharacters: return true
+        case .words:
+            guard let last = before.last else { return true }
+            return last.isWhitespace
+        default:
+            if before.isEmpty { return true }
+            if before.hasSuffix("\n") { return true }
+            guard before.last?.isWhitespace == true else { return false }
+            let t = before.trimmingCharacters(in: .whitespaces)
+            guard let last = t.last else { return true }
+            return ".!?¿¡\n".contains(last)
+        }
+    }
+
+    private func updateShift() {
+        guard kb.shift != .locked, kb.layer_ == .letters else { return }
+        kb.shift = shouldAutoCap() ? .on : .off
+    }
+
+    private func refreshSuggestions() {
+        let word = currentWord()
+        engine.setContext(String(before.dropLast(word.count)))
+        var corr: String?
+        if !word.isEmpty {
+            corr = engine.correction(for: word, touches: touchPoints(for: word),
+                                     centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
+                                     keySize: kb.keySize)
+        }
+        bar.set(engine.suggestions(prefix: word, correction: corr))
+        bar.showsPaste = hasFullAccess && UIPasteboard.general.hasStrings
+    }
+
+    private func touchPoints(for word: String) -> [CGPoint?] {
+        guard wordTouches.count == word.count else { return [] }
+        return wordTouches.map { $0.point }
+    }
+
+    /// Corrige la palabra recién terminada. Devuelve la palabra final.
+    @discardableResult
+    private func applyAutocorrect(suffix: String) -> String? {
+        let word = currentWord()
+        guard !word.isEmpty else { return nil }
+        if let c = engine.correction(for: word, touches: touchPoints(for: word),
+                                     centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
+                                     keySize: kb.keySize) {
+            for _ in 0..<word.count { proxy.deleteBackward() }
+            proxy.insertText(c)
+            lastCorrection = (word, c, suffix)
+            engine.learn(c)
+            return c
+        }
+        // palabra aceptada tal cual: sus pulsaciones enseñan al modelo de toque
+        if wordTouches.count == word.count {
+            for t in wordTouches {
+                if let p = t.point, let f = t.frame { touchModel.learn(letter: Fold.string(t.char), point: p, frame: f) }
+            }
+        }
+        engine.learn(word)
+        lastCorrection = nil
+        return word
+    }
+
+    // MARK: KeyboardViewDelegate
+
+    func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?) {
+        lastSpace = 0
+        if text.count == 1, let ch = text.first, ch.isLetter || ch == "'" {
+            proxy.insertText(text)
+            wordTouches.append((text, point, key?.frame))
+            lastCorrection = nil
+        } else {
+            if [".", ",", "?", "!", ";", ":"].contains(text) {
+                applyAutocorrect(suffix: text)
+                if lastCorrection != nil { lastCorrection?.suffix = text }
+            } else {
+                lastCorrection = nil
+            }
+            proxy.insertText(text)
+            wordTouches = []
+            updateShift()
+        }
+        refreshSuggestions()
+    }
+
+    func kbSpace() {
+        let now = CACurrentMediaTime()
+        let b = before
+        if now - lastSpace < 0.5, b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
+            proxy.deleteBackward()
+            proxy.insertText(". ")
+            lastSpace = 0
+            lastCorrection = nil
+        } else {
+            applyAutocorrect(suffix: " ")
+            proxy.insertText(" ")
+            lastSpace = now
+        }
+        wordTouches = []
+        updateShift()
+        refreshSuggestions()
+    }
+
+    func kbEnter() {
+        applyAutocorrect(suffix: "\n")
+        proxy.insertText("\n")
+        lastSpace = 0
+        wordTouches = []
+        updateShift()
+        refreshSuggestions()
+    }
+
+    func kbDelete(repeatCount: Int) {
+        lastSpace = 0
+        if repeatCount == 0, let lc = lastCorrection, before.hasSuffix(lc.corrected + lc.suffix) {
+            // borrar justo después de una autocorrección la deshace
+            for _ in 0..<(lc.corrected.count + lc.suffix.count) { proxy.deleteBackward() }
+            proxy.insertText(lc.original)
+            engine.learnRejected(lc.original)
+            lastCorrection = nil
+            wordTouches = []
+            refreshSuggestions()
+            return
+        }
+        lastCorrection = nil
+        if repeatCount > 14 {
+            // tras un rato manteniendo, borra palabras enteras
+            var n = 0
+            let b = before
+            for ch in b.reversed() {
+                if ch.isWhitespace && n == 0 { n += 1; continue }
+                if !ch.isLetter && !ch.isNumber && n > 0 { break }
+                if ch.isWhitespace { break }
+                n += 1
+            }
+            for _ in 0..<max(n, 1) { proxy.deleteBackward() }
+            wordTouches = []
+        } else {
+            proxy.deleteBackward()
+            if !wordTouches.isEmpty { wordTouches.removeLast() }
+        }
+        updateShift()
+        refreshSuggestions()
+    }
+
+    func kbDismiss() { dismissKeyboard() }
+
+    func kbMoveCursor(_ offset: Int) {
+        proxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+
+    private var kbTrackpadActive = false
+    func kbTrackpad(active: Bool) {
+        kbTrackpadActive = active
+        UIView.animate(withDuration: 0.15) { self.bar.alpha = active ? 0.3 : 1 }
+        if !active {
+            wordTouches = []
+            updateShift()
+            refreshSuggestions()
+        }
+    }
+
+    func kbModeChanged(split: Bool) {
+        defaults.set(split, forKey: "dividido")
+        updateHeight()
+    }
+
+    func kbLayerChanged() {
+        if kb.layer_ == .letters { updateShift() }
+    }
+
+    func kbLetterProbabilities() -> [String: Float] {
+        guard kb.layer_ == .letters else { return [:] }
+        return engine.letterProbabilities(prefix: currentWord())
+    }
+
+    func kbFeedback(_ kind: Int) {
+        guard hasFullAccess else { return }
+        AudioServicesPlaySystemSound(kind == 1 ? 1155 : (kind == 2 ? 1156 : 1104))
+        haptic.impactOccurred(intensity: 0.6)
+    }
+
+    // MARK: barra de sugerencias
+
+    private func pick(_ s: Suggestion) {
+        let word = currentWord()
+        for _ in 0..<word.count { proxy.deleteBackward() }
+        proxy.insertText(s.text + " ")
+        if s.quoted { engine.learnRejected(s.text) } else { engine.learn(s.text) }
+        lastCorrection = nil
+        wordTouches = []
+        lastSpace = 0
+        updateShift()
+        refreshSuggestions()
+    }
+
+    private func paste() {
+        guard hasFullAccess, let s = UIPasteboard.general.string, !s.isEmpty else { return }
+        proxy.insertText(s)
+        wordTouches = []
+        refreshSuggestions()
+    }
+}

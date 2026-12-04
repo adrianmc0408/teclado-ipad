@@ -1,0 +1,12 @@
+# Xcode
+*.xcodeproj/
+build/
+DerivedData/
+*.ipa
+# modelo
+modelo/.venv/
+modelo/datos/
+modelo/salida/checkpoint.pt
+modelo/progreso.js
+modelo/progreso.js.tmp
+__pycache__/

@@ -1,0 +1,86 @@
+import Foundation
+
+/// Vocabulario del modelo (vocab_es.tsv): id, palabra, forma preferida, frecuencia.
+final class Lexicon {
+    let words: [String]
+    let display: [String]
+    let unigram: [Float]          // probabilidad a priori de cada palabra
+    let folded: [[UInt32]]
+    let index: [String: Int]
+    let byLength: [Int: [Int]]    // longitud (plegada) -> ids de palabras
+    var isEmpty: Bool { words.count <= Tok.firstWordId }
+
+    init(bundle: Bundle) {
+        var w: [String] = [], d: [String] = [], f: [Float] = []
+        if let url = bundle.url(forResource: "vocab_es", withExtension: "tsv"),
+           let text = try? String(contentsOf: url, encoding: .utf8) {
+            var first = true
+            text.enumerateLines { line, _ in
+                if first { first = false; return }
+                let parts = line.components(separatedBy: "\t")
+                guard parts.count >= 4 else { return }
+                w.append(parts[1])
+                d.append(parts[2])
+                f.append(Float(parts[3]) ?? 0)
+            }
+        }
+        if w.isEmpty {
+            w = Tok.specials + Tok.punct
+            d = w
+            f = Array(repeating: 0, count: w.count)
+        }
+        let total = max(f.reduce(0, +), 1)
+        words = w
+        display = d
+        unigram = f.map { $0 / total }
+        folded = w.map { Fold.scalars($0) }
+        var idx: [String: Int] = [:]
+        var lens: [Int: [Int]] = [:]
+        for (i, word) in w.enumerated() {
+            idx[word] = i
+            if i >= Tok.firstWordId { lens[folded[i].count, default: []].append(i) }
+        }
+        index = idx
+        byLength = lens
+    }
+
+    func id(of word: String) -> Int? {
+        guard let i = index[word.lowercased()], i >= Tok.firstWordId else { return nil }
+        return i
+    }
+}
+
+/// Palabras que escribe el usuario: se guardan en el iPad y pesan en las sugerencias.
+final class UserLexicon {
+    private(set) var counts: [String: Int]
+    private let key = "palabrasUsuario"
+    private var dirty = 0
+
+    init() {
+        counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+    }
+
+    func count(_ word: String) -> Int { counts[word.lowercased()] ?? 0 }
+
+    func learn(_ word: String, weight: Int = 1) {
+        let w = word.lowercased()
+        guard w.count >= 2, w.count <= 30 else { return }
+        counts[w, default: 0] += weight
+        dirty += 1
+        if dirty >= 10 { save() }
+    }
+
+    func forget(_ word: String) {
+        counts[word.lowercased()] = nil
+        save()
+    }
+
+    func save() {
+        if counts.count > 20000 {   // conserva las más usadas
+            let keep = counts.sorted { $0.value > $1.value }.prefix(15000)
+            counts = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        UserDefaults.standard.set(counts, forKey: key)
+        dirty = 0
+    }
+}

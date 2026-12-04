@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Entrenamiento del teclado</title>
+<style>
+  :root { --bg:#f5f5f7; --card:#fff; --txt:#1d1d1f; --sub:#6e6e73; --azul:#0071e3; --verde:#28a745; --borde:#e5e5ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#000; --card:#1c1c1e; --txt:#f5f5f7; --sub:#98989d; --azul:#0a84ff; --verde:#30d158; --borde:#38383a; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+  main { max-width:1100px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--sub); margin:0 0 22px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--borde); border-radius:14px; padding:16px 18px; }
+  .k { color:var(--sub); font-size:13px; } .v { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .bar { height:8px; background:var(--borde); border-radius:4px; overflow:hidden; margin-top:10px; }
+  .bar > div { height:100%; background:var(--azul); width:0; transition:width .5s; }
+  .charts { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px; }
+  @media (max-width:800px) { .charts { grid-template-columns:1fr; } }
+  h2 { font-size:15px; margin:0 0 8px; } svg { width:100%; height:220px; display:block; }
+  .ej { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; }
+  .frase { font-weight:600; } .chips { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { background:var(--bg); border:1px solid var(--borde); border-radius:999px; padding:2px 10px; font-size:13px; }
+  .chip b { font-weight:600; } .chip span { color:var(--sub); margin-left:4px; }
+  .estado { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; font-weight:600; background:var(--azul); color:#fff; }
+  .estado.fin { background:var(--verde); }
+  .leyenda { font-size:12px; color:var(--sub); display:flex; gap:14px; } .leyenda i { display:inline-block; width:10px; height:3px; vertical-align:middle; margin-right:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Entrenamiento del modelo del teclado</h1>
+  <p class="sub" id="sub">Esperando datos… (esta página se actualiza sola)</p>
+  <div class="grid" id="tarjetas"></div>
+  <div class="charts" id="graficas" hidden>
+    <div class="card"><h2>Error (cuanto más bajo, mejor)</h2><svg id="g1"></svg></div>
+    <div class="card"><h2>Acierto de la siguiente palabra</h2>
+      <div class="leyenda"><span><i style="background:var(--azul)"></i>entre las 3 sugerencias</span><span><i style="background:var(--verde)"></i>1ª sugerencia</span></div>
+      <svg id="g2"></svg></div>
+  </div>
+  <div class="card" id="ejemplos" hidden><h2>Lo que sugiere ahora mismo</h2><div class="ej" id="ej"></div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function tarjeta(k, v, pct) {
+  return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>` +
+         (pct != null ? `<div class="bar"><div style="width:${Math.min(100, pct)}%"></div></div>` : '') + `</div>`;
+}
+
+function grafica(svg, series, yfmt) {
+  const W = svg.clientWidth || 500, H = 220, L = 44, R = 10, T = 10, B = 26;
+  const pts = series.flatMap(s => s.data);
+  if (pts.length < 1) { svg.innerHTML = ''; return; }
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  let x0 = 0, x1 = Math.max(...xs, 0.1), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y1 - y0 < 1e-6) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  let g = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = y0 + (y1 - y0) * i / 4;
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--borde)"/>` +
+         `<text x="${L - 6}" y="${Y(y) + 4}" font-size="11" fill="var(--sub)" text-anchor="end">${yfmt(y)}</text>`;
+  }
+  g += `<text x="${W - R}" y="${H - 6}" font-size="11" fill="var(--sub)" text-anchor="end">${x1.toFixed(0)} min</text>` +
+       `<text x="${L}" y="${H - 6}" font-size="11" fill="var(--sub)">0</text>`;
+  for (const s of series) {
+    if (!s.data.length) continue;
+    const d = s.data.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
+    const last = s.data[s.data.length - 1];
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round"/>` +
+         `<circle cx="${X(last[0])}" cy="${Y(last[1])}" r="3.5" fill="${s.color}"/>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+}
+
+function pintar() {
+  const P = window.PROGRESO;
+  if (!P) return;
+  const t = [];
+  if (P.fase === 'datos' || P.fase === 'codificando' || P.fase === 'datos_listos') {
+    const pct = P.datos_total ? P.datos_hecho / P.datos_total * 100 : 0;
+    $('sub').innerHTML = `<span class="estado">Paso 1 de 2 · preparando texto</span> ${esc(P.fuente || '')}`;
+    t.push(tarjeta('Texto descargado', `${(P.datos_hecho / 1e6 || 0).toFixed(0)} de ${(P.datos_total / 1e6 || 0).toFixed(0)} M palabras`, pct));
+    t.push(tarjeta('Tiempo', `${P.datos_min || 0} min`));
+    if (P.espana_pct != null) t.push(tarjeta('Páginas de España', `${P.espana_pct} %`, P.espana_pct));
+    if (P.fase === 'codificando') t.push(tarjeta('Ahora', 'Creando vocabulario y codificando…'));
+  } else {
+    const fin = P.fase === 'terminado';
+    const h = P.historial || [], u = h[h.length - 1] || {};
+    $('sub').innerHTML = fin
+      ? `<span class="estado fin">Terminado</span> Modelo listo: ${P.tamano_mb} MB · ${esc(P.gpu || '')}`
+      : `<span class="estado">Paso 2 de 2 · entrenando</span> ${esc(P.gpu || '')} · ${P.parametros} M parámetros`;
+    const rest = Math.max(0, (P.minutos || 0) - (P.transcurrido || 0));
+    t.push(tarjeta('Tiempo', fin ? `${(P.minutos || 0).toFixed(0)} min` : `${(P.transcurrido || 0).toFixed(1)} / ${P.minutos} min`,
+                   fin ? 100 : (P.transcurrido / P.minutos * 100)));
+    t.push(tarjeta('Queda', fin ? '—' : `${rest.toFixed(0)} min`));
+    t.push(tarjeta('Acierta la 1ª sugerencia', u.a1 != null ? `${u.a1.toFixed(1)} %` : '—'));
+    t.push(tarjeta('Acierta entre las 3', u.a3 != null ? `${u.a3.toFixed(1)} %` : '—'));
+    $('graficas').hidden = h.length < 1;
+    grafica($('g1'), [{ color: 'var(--azul)', data: h.map(r => [r.min, r.perdida]) }], y => y.toFixed(2));
+    grafica($('g2'), [{ color: 'var(--azul)', data: h.map(r => [r.min, r.a3]) },
+                      { color: 'var(--verde)', data: h.map(r => [r.min, r.a1]) }], y => y.toFixed(0) + '%');
+    const ej = P.ejemplos || [];
+    $('ejemplos').hidden = !ej.length;
+    $('ej').innerHTML = ej.map(e => `<div><div class="frase">${esc(e.frase)} …</div><div class="chips">` +
+      e.sug.map(s => `<span class="chip"><b>${esc(s[0])}</b><span>${s[1]}%</span></span>`).join('') + `</div></div>`).join('');
+  }
+  $('tarjetas').innerHTML = t.join('');
+}
+
+function recargar() {
+  const s = document.createElement('script');
+  s.src = 'progreso.js?' + Date.now();
+  s.onload = () => { pintar(); s.remove(); };
+  s.onerror = () => s.remove();
+  document.head.appendChild(s);
+}
+recargar();
+setInterval(recargar, 5000);
+window.addEventListener('resize', pintar);
+</script>
+</body>
+</html>

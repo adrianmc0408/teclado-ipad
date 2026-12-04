@@ -1,0 +1,59 @@
+name: Compilar IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versión de Xcode
+        run: xcodebuild -version
+
+      - name: Generar proyecto
+        run: |
+          brew install xcodegen
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" project.yml
+          xcodegen generate
+
+      - name: Compilar (sin firmar)
+        run: |
+          set -o pipefail
+          xcodebuild -project TecladoDividido.xcodeproj -target TecladoDividido \
+            -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release-iphoneos/TecladoDividido.app
+
+      - name: Errores de compilación
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -80 || true
+
+      - name: Empaquetar IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/TecladoDividido.app Payload/
+          ls Payload/TecladoDividido.app/PlugIns
+          zip -qry TecladoDividido.ipa Payload
+          ls -lh TecladoDividido.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TecladoDividido-ipa
+          path: TecladoDividido.ipa
+
+      - name: Publicar versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" TecladoDividido.ipa \
+            --title "Teclado Dividido 1.0.${{ github.run_number }}" \
+            --notes "IPA sin firmar. Instálala con atvloadly o Sideloadly." --latest

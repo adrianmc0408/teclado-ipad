@@ -1,0 +1,2 @@
+Aquí van modelo_es.bin y vocab_es.tsv (salen de modelo/salida después de entrenar).
+Sin ellos el teclado funciona con el corrector del sistema, pero sin predicción.
