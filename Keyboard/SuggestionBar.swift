@@ -14,7 +14,9 @@ final class SuggestionBar: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .clear
+        // casi transparente y no .clear: iOS no entrega los toques en zonas transparentes de
+        // un teclado de terceros (la franja de abajo de la barra es del teclado, ver KeyboardView)
+        backgroundColor = KeyboardView.touchableClear
         for i in 0..<3 {
             let b = UIButton(type: .custom)
             b.tag = i

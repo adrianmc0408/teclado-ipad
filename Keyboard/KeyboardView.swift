@@ -65,11 +65,19 @@ final class KeyboardView: UIView {
     private var popup: AccentPopup?
     private var trackpadOn = false
 
+    /// Fondo «transparente» que sí recibe toques (ver init).
+    static let touchableClear = UIColor(white: 1, alpha: 0.01)
+
     init(touchModel: TouchModel) {
         self.touchModel = touchModel
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
-        backgroundColor = .clear
+        // NO usar .clear: en un teclado de terceros iOS no entrega los toques que caen en
+        // zonas totalmente transparentes. Los huecos entre teclas eran transparentes y los
+        // toques en el borde de las teclas (sobre todo el de arriba, porque iPadOS sitúa el
+        // toque algo por encima de la yema) se perdían sin llegar al teclado. Un 1 % de
+        // opacidad no se ve, pero hace que toda la superficie reciba toques.
+        backgroundColor = KeyboardView.touchableClear
         addSubview(globeButton)
     }
 

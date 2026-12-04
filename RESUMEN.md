@@ -49,10 +49,20 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Autocorrección**: usa el corrector del sistema (`UITextChecker` en español), la distancia a las teclas donde tocaste y el modelo de idioma. Se deshace pulsando borrar justo después, y entonces aprende la palabra.
 - **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
-- **Pulsaciones perdidas al escribir rápido** (4 dic 2026, sin probar aún en el iPad): se quita el retraso
-  de los gestos del sistema en el borde de abajo (`delaysTouchesBegan = false` en los reconocedores de la
-  ventana), los gestos de dos dedos piden más recorrido (pellizco 30 pt, trackpad 26 pt) para no tragarse
-  dos letras cuando se solapan pulsaciones, y las sugerencias se recalculan una vez por vuelta del bucle.
+- **Pulsaciones perdidas en el borde de las teclas** (4 dic 2026): con el diagnóstico se vio que esos
+  toques ni llegaban al teclado. Causa probable: **iOS no entrega los toques en zonas totalmente
+  transparentes de un teclado de terceros**, y los huecos entre teclas eran `.clear`. Ahora el fondo del
+  teclado y de la barra es blanco al 1 % (`KeyboardView.touchableClear`). **Nunca usar `.clear` de fondo.**
+  Además: sin `delaysTouchesBegan` en los reconocedores de gestos sobre el teclado, gestos de dos dedos con
+  más recorrido (pellizco 30 pt, trackpad 26 pt), zona táctil 16 pt por encima de la fila de arriba y
+  sugerencias recalculadas una vez por vuelta del bucle.
+- **Diagnóstico de toques**: mantener 1,5 s el tabulador o la tecla de ocultar. Cada toque deja un punto de
+  color (verde escrito, amarillo número de deslizar, azul especial, morado gesto, rojo perdido por nuestra
+  lógica, negro cancelado por iPadOS, gris barra; sin punto = no llegó al teclado) y sale la lista de
+  reconocedores de gestos.
+- **Dividir/juntar**: durante el gesto el alto es el del modo mayor y solo cambia al empezar y al acabar
+  (cambiarlo en cada fotograma hace que iPadOS redimensione todo y la animación va a trompicones).
+  `updateHeight()` no actúa mientras `kb.isMorphing`.
 - El botón de pegar lo pone iPadOS en su barra (deshacer/rehacer/pegar), que aparece sobre cualquier teclado de terceros y no se puede quitar. La barra de sugerencias propia va debajo, con 44 pt de alto.
 
 ## Lo que Apple no permite (decidido, no insistir)
