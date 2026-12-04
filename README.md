@@ -6,10 +6,12 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 - Deslizar hacia abajo en una tecla escribe el carácter gris (números y símbolos), como el de iPad.
 - Barra espaciadora (o dos dedos) como trackpad para mover el cursor.
 - Acentos con pulsación larga, mayúsculas automáticas, doble espacio = punto, bloqueo de mayúsculas.
-- Autocorrección y sugerencias con un modelo de idioma propio (español de España) que funciona en el iPad.
-- Zonas de pulsación dinámicas: las teclas probables "crecen" de forma invisible y el teclado aprende cómo pulsas.
+- Autocorrección y sugerencias con un modelo de idioma propio que funciona en el propio iPad: pone las
+  tildes, eñes y apóstrofos que faltan y corrige nombres propios («garcia» → «García»).
+- Español e inglés a la vez, sin cambiar de idioma: detecta en cuál escribes por las últimas palabras.
+- Zonas de pulsación dinámicas: las teclas probables "crecen" de forma invisible. El teclado aprende cómo
+  pulsas (hacia dónde se desvía tu dedo y cuánto) y ajusta la fuerza de las zonas a tu precisión.
 - Teclas fantasma en el borde del teclado dividido (como en el de Apple).
-- Botón para pegar el portapapeles.
 
 ## Instalar
 
@@ -23,5 +25,9 @@ Después: Ajustes › General › Teclado › Teclados › Añadir teclado › T
 
 `modelo/` contiene el entrenamiento (PyTorch, GPU NVIDIA). En Windows: doble clic en `modelo/entrenar.bat`.
 Al terminar, copiar `modelo/salida/modelo_es.bin` y `modelo/salida/vocab_es.tsv` a `Keyboard/Resources/`.
+Para el inglés, lo mismo con `TECLADO_IDIOMA=en` (sale en `modelo/salida_en/`).
+
+`modelo/simular_toques.py` simula escribir rápido con el dedo desviado y mide cuántas letras acierta el
+teclado con y sin zonas dinámicas; `modelo/ajustar_zonas.py` busca con él la mejor fuerza de las zonas.
 
 Estado del proyecto y cómo continuar: [RESUMEN.md](RESUMEN.md)

@@ -46,8 +46,12 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Dividir/juntar con dos dedos** siguiendo los dedos. Cada tecla se interpola entre los dos modos, la barra espaciadora se parte en dos y el alto del teclado cambia a la vez. Al soltar, muelle hacia el modo más cercano. La tecla que ocupa el sitio del micrófono hace lo mismo.
 - **Deslizar hacia abajo** en una tecla escribe el carácter gris (números y símbolos), como en el iPad.
 - Barra espaciadora o **dos dedos como trackpad**, **acentos** con pulsación larga, bloqueo de mayúsculas, tabulador, borrado acelerado (después borra palabras enteras).
-- **Autocorrección**: usa el corrector del sistema (`UITextChecker` en español), la distancia a las teclas donde tocaste y el modelo de idioma. Se deshace pulsando borrar justo después, y entonces aprende la palabra.
-- **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla.
+- **Autocorrección**: usa el corrector del sistema (`UITextChecker`), la distancia a las teclas donde tocaste y el modelo de idioma. Se deshace pulsando borrar justo después, y entonces aprende la palabra (y no vuelve a corregirla: `rechazadas` en UserDefaults).
+  - **Tildes, eñes y apóstrofos** (`accentFix`): si Apple dice que la forma escrita no existe («mio», «tambien», «dont») se pone siempre; si existen las dos, hace falta que la forma con tilde sea 3 veces más probable en la frase (10 y con contexto en pares como esta/está, que/qué). Nunca pone «sólo», «éste»…
+  - **Nombres propios** (`nameFix`): «garcia» → «García», «adrian» → «Adrián» (tilde si la forma con tilde es 1,5 veces más frecuente); mayúscula solo si el corrector de Apple da la minúscula por mala, para no tocar «universidad» o «internet».
+- **Español e inglés a la vez** (`TextEngine`, clase `Language` por idioma): con las últimas 12 palabras calcula el peso de cada idioma (frecuencia de cada palabra en cada vocabulario, más peso a las recientes) y pesa sugerencias, zonas y correcciones por él. Una palabra buena en el otro idioma («meeting») se respeta, pero compite con las correcciones según lo probable que es ese idioma («com» → «con» en español). Tildes solo en el idioma dominante. Si falta `modelo_en.bin`/`vocab_en.tsv`, funciona solo en español.
+- **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla y **cuánto se dispersan tus toques**, y con eso ajusta la fuerza de las zonas y el tamaño del núcleo (`TouchModel.zoneParams`, tabla sacada con `modelo/ajustar_zonas.py`). Es lo que más le importa a Adrián: no fallar al escribir.
+  - Simulador (`modelo/simular_toques.py`, teclado dividido, 1.500 palabras, dedo con desvío de 0,25 de tecla): palabras con algún fallo 11,1 % sin zonas, 3,6 % con zonas de solo diccionario, 2,3 % con el modelo de IA. Con desvío 0,35: 48 %, 24 %, 19,6 %, y 14,3 % con zonas fuertes. El modelo grande no mejora las zonas frente al pequeño. Con palabras desconocidas (nombres) la IA no aporta y las zonas fuertes estropean algo más: por eso la fuerza depende de tu precisión.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
 - **Pulsaciones perdidas en el borde de las teclas** (4 dic 2026): con el diagnóstico se vio que esos
   toques ni llegaban al teclado. Causa (confirmada en el iPad): **iOS no entrega los toques en zonas
@@ -71,7 +75,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - Leer **códigos de SMS (OTP)**: solo los ve el teclado del sistema. Adrián lo descarta.
 - **Dictado**, campos de contraseña y teclados de teléfono (iOS pone ahí el teclado del sistema).
 - El teclado no puede flotar ni despegarse del borde de abajo.
-- Límite de memoria de la extensión de unos 48 MB: el modelo va en int8 y mapeado del fichero.
+- Límite de memoria de la extensión de unos 48 MB: el modelo va en int8 y mapeado del fichero (las matrices no se cargan en memoria, se leen del fichero).
 
 ## Modelo de idioma (`modelo/`)
 
@@ -94,6 +98,24 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   - `ampliar_datos.py` añade texto de FineWeb-2 (desde el final del dataset, sin repetir) con el mismo
     vocabulario; `entrenar.py` usa todos los `datos/tokens_train*.bin`.
   - El punto de guardado de la Release `datos-entrenamiento` sigue siendo el del primer entrenamiento.
+- **Modelo grande** (4 dic 2026, 90 min desde cero, `--dim 384 --capas 6 --cabezas 6 --batch 256 --lr 1e-3`):
+  23 M parámetros, 23,3 MB; pérdida **4,02** y 1-2 puntos más de acierto que el pequeño en todo. Va en la app.
+  Copia en `modelo/respaldo_v3_grande` (el pequeño en `respaldo_v2`).
+- **Tildes**: la web está llena de «hola que tal estas» sin tildes y el modelo lo copiaba (tras «hola», «que» 37
+  veces más probable que «qué»). `filtrar_tildes.py` deja solo las líneas con alguna tilde o eñe (92 % de los
+  tokens; las que caen son cortas e informales) y se reajusta el modelo media hora con
+  `entrenar.py --seguir --corpus tildes ... --lr 3e-4 --minutos 30`. Probado antes con reglas de dos palabras
+  sacadas del corpus («que tal» → «qué tal»): no sirven, lo que decide está más lejos en la frase.
+  Resultado (va en la app, copia en `respaldo_v4_tildes`): pérdida en frases con tildes 4,00 → 3,96; «¿como» →
+  «cómo» 55 veces más probable (antes 13), «hola, cómo estas» → «estás» 56 (antes 16), «amigo mio» → «mío» 3,6
+  (antes 1,5). «hola que» → «qué» sigue sin poder saberse mirando solo hacia atrás: haría falta corregir la palabra
+  anterior al escribir la siguiente («que tal» → «qué tal»), como hace el teclado de Apple.
+- **Inglés**: los scripts aceptan `TECLADO_IDIOMA=en` (datos en `datos_en/`, salida en `salida_en/`, ficheros
+  `vocab_en.tsv` y `modelo_en.bin`). `preparar_datos.py` baja FineWeb inglés (muestra de 10 B); 200 M tokens en
+  ~5 min. Modelo pequeño (256×4).
+- Modelos grandes preentrenados (GPT-2 español, Salamandra, Qwen…) no caben en un teclado (memoria, velocidad
+  por pulsación). Se habló de usarlos como «profesor» (texto conversacional sintético) pero se aparcó: Adrián casi
+  no usa la barra de sugerencias; lo suyo son las zonas y la autocorrección.
 
 ### Continuar el entrenamiento en otro PC (p. ej. el sobremesa con RTX 4080)
 
@@ -110,14 +132,16 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 
 ## Cómo trabaja Claude en este proyecto
 
-- Adrián prefiere que Claude haga las cosas él mismo, pidiendo permiso antes. Sus ficheros van en `D:\Claude\<tema>`.
+- Adrián prefiere que Claude haga las cosas él mismo, pidiendo permiso antes. En el sobremesa el proyecto está en `C:\Claude\teclado-ipad` (no hay D:).
+- GitHub Actions compila en el Mac de **Intel** (`macos-15-intel`) por defecto: los de Apple Silicon se quedaban en cola o fallaban por falta de capacidad. A mano se puede elegir el otro.
 - En el chat, Claude solo puede usar un ordenador a la vez (el que tiene la app de escritorio enlazada con una carpeta). No puede abrir programas de Windows: los `.bat` los lanza Adrián.
 - Push a GitHub: en la sesión anterior se hizo con `gh` dentro de la máquina virtual del ordenador enlazado, iniciando sesión con el **código de dispositivo** de GitHub (cuenta personal **adrianmc0408**, no la del trabajo).
 - Para medir el aspecto del teclado de Apple: capturas de pantalla del iPad (2× = píxeles/2 en puntos) y medición con PIL/scipy.
 
 ## Ideas pendientes
 
-- Seguir entrenando el modelo (ver arriba) y meter el nuevo en la app.
+- Que aprenda qué palabra sueles poner después de otra (memoria de pares de palabras del usuario).
+- Banco de pruebas de la autocorrección (erratas simuladas: tecla vecina, letras cambiadas de orden, que faltan o sobran) y buscar esas erratas con el vocabulario propio, no solo con las sugerencias de `UITextChecker`.
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
   más idiomas.
