@@ -6,18 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       mac:
-        description: "Mac de GitHub donde compilar (si los de Apple Silicon están en cola o fallan por falta de capacidad, usa el de Intel)"
+        description: "Mac de GitHub donde compilar (Intel por defecto; los de Apple Silicon a veces se quedan en cola)"
         type: choice
-        options: [macos-latest, macos-15-intel]
-        default: macos-latest
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 
 permissions:
   contents: write
 
 jobs:
   ipa:
-    # un push usa macos-latest (Apple Silicon); a mano se puede elegir el de Intel
-    runs-on: ${{ inputs.mac || 'macos-latest' }}
+    # Intel por defecto: hay más Macs libres y no se queda en cola; a mano se puede elegir Apple Silicon
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
 
