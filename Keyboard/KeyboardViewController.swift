@@ -94,7 +94,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let landscape = w > 1000
         let split = kb?.split ?? false
-        let target: CGFloat = landscape ? (split ? 340 : 370) : (split ? 300 : 312)
+        let target: CGFloat = landscape ? (split ? 340 : 370) : (split ? 345 : 350)
         if heightConstraint?.constant != target { heightConstraint?.constant = target }
     }
 

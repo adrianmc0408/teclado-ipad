@@ -116,7 +116,7 @@ final class KeyboardView: UIView {
             }
         } else {
             let s = Layouts.split(layer_)
-            unit = compact ? min(48, b.width * 0.058) : min(58, b.width * 0.047)
+            unit = compact ? min(55, b.width * 0.066) : min(58, b.width * 0.047)
             let margin: CGFloat = 8
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
