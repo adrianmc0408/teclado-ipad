@@ -226,7 +226,13 @@ final class KeyboardView: UIView {
 
     /// Busca la tecla. Las letras usan zonas dinámicas: el área de cada letra crece o
     /// encoge según lo probable que sea, sin cambiar lo que se ve.
-    private func resolve(_ p: CGPoint) -> PlacedKey? {
+    private func resolve(_ p0: CGPoint) -> PlacedKey? {
+        // por encima de la fila superior (su margen y la franja de la barra de sugerencias
+        // que se reserva el teclado): cuenta como el borde de arriba de esa fila
+        var p = p0
+        if let top = keys.lazy.filter({ !$0.ghost }).map({ $0.frame.minY }).min(), p.y < top {
+            p.y = top + 1
+        }
         // teclas especiales: contacto directo
         for k in keys where !k.ghost && !k.def.isLetter {
             if k.frame.insetBy(dx: -4, dy: -5).contains(p) {
@@ -269,6 +275,16 @@ final class KeyboardView: UIView {
     }
 
     // MARK: toques
+
+    /// Cuánto sube la zona táctil del teclado sobre la barra de sugerencias. Al escribir
+    /// rápido el dedo cae a menudo por encima de las teclas de arriba; sin esto el toque
+    /// se lo quedaba la barra (que no hacía nada o elegía una sugerencia) y la letra se perdía.
+    static let extraTop: CGFloat = 16
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        point.x >= bounds.minX && point.x < bounds.maxX
+            && point.y >= bounds.minY - KeyboardView.extraTop && point.y < bounds.maxY
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
@@ -613,14 +629,21 @@ final class KeyboardView: UIView {
         }
     }
 
+    /// Al soltar, el teclado termina solo el camino hasta el modo más cercano. Se hace
+    /// fotograma a fotograma (como cuando lo mueven los dedos) y no con UIView.animate:
+    /// así el alto del teclado cambia a la vez que las teclas. Con UIView.animate el alto
+    /// final se pedía de golpe, iPadOS lo aplicaba con retraso y, al juntar (el teclado
+    /// completo es más alto), la fila de arriba se veía cortada hasta que crecía.
+    private var finishLink: CADisplayLink?
+    private var finishAnim: (from: CGFloat, to: CGFloat, start: CFTimeInterval, done: () -> Void)?
+    private static let finishDuration: CFTimeInterval = 0.3
+
     private func finishMorph(to forced: CGFloat? = nil) {
-        guard let mo = morph else { return }
+        guard let mo = morph, finishLink == nil else { return }
         let target: CGFloat = forced ?? (mo.progress > 0.5 ? 1 : 0)
         let wantSplit = target == 1
-        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
-                       options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.setMorph(progress: target)
-        } completion: { _ in
+        finishAnim = (mo.progress, target, CACurrentMediaTime(), { [weak self] in
+            guard let self = self else { return }
             for it in mo.items { it.view.removeFromSuperview() }
             self.morph = nil
             let changed = wantSplit != self.split
@@ -631,7 +654,24 @@ final class KeyboardView: UIView {
                 self.rebuild()
             }
             self.delegate?.kbFeedback(2)
-        }
+        })
+        let link = CADisplayLink(target: self, selector: #selector(stepFinish))
+        link.add(to: .main, forMode: .common)
+        finishLink = link
+    }
+
+    @objc private func stepFinish() {
+        guard let a = finishAnim else { finishLink?.invalidate(); finishLink = nil; return }
+        let t = min(1, (CACurrentMediaTime() - a.start) / KeyboardView.finishDuration)
+        // muelle amortiguado: rápido al principio, un pequeño rebote y se asienta
+        let e = 1 - exp(-6 * t) * cos(4.2 * t) * (1 - t)
+        setMorph(progress: a.from + (a.to - a.from) * CGFloat(e))
+        guard t >= 1 else { return }
+        finishLink?.invalidate()
+        finishLink = nil
+        finishAnim = nil
+        setMorph(progress: a.to)
+        a.done()
     }
 
     // MARK: ayuda para la autocorrección
