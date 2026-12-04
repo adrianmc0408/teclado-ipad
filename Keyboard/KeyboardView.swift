@@ -71,6 +71,13 @@ final class KeyboardView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            refreshLabels()   // por si algún color no se refresca solo
+        }
+    }
+
     // MARK: colocación de teclas
 
     override func layoutSubviews() {

@@ -54,7 +54,7 @@ final class SuggestionBar: UIView {
                 b.setTitle(it.title, for: .normal)
                 b.titleLabel?.font = .systemFont(ofSize: 18, weight: it.highlighted ? .semibold : .regular)
                 b.setTitleColor(theme.barText, for: .normal)
-                b.backgroundColor = it.highlighted ? (theme.dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 1, alpha: 0.75)) : .clear
+                b.backgroundColor = it.highlighted ? theme.barHighlight : .clear
             } else {
                 b.isHidden = true
             }

@@ -104,16 +104,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func updateAppearance() {
-        // como el teclado del sistema: manda la app (si pide claro u oscuro) y si no, su apariencia
-        let dark: Bool
+        // como el teclado del sistema: si la app pide claro u oscuro, manda la app; si no,
+        // se sigue el modo del sistema en directo (los colores son dinámicos)
+        let style: UIUserInterfaceStyle
         switch proxy.keyboardAppearance ?? .default {
-        case .dark: dark = true
-        case .light: dark = false
-        default: dark = traitCollection.userInterfaceStyle == .dark
+        case .dark: style = .dark
+        case .light: style = .light
+        default: style = .unspecified
         }
-        if kb.theme.dark != dark {
-            kb.theme = Theme(dark: dark)
-            bar.theme = Theme(dark: dark)
+        if kb.overrideUserInterfaceStyle != style {
+            kb.overrideUserInterfaceStyle = style
+            bar.overrideUserInterfaceStyle = style
         }
         kb.showsGlobe = needsInputModeSwitchKey
         let (label, blue): (String, Bool) = {

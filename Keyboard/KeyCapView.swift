@@ -1,19 +1,27 @@
 import UIKit
 
 /// Colores medidos en capturas del teclado de iPadOS 26/27.
+/// Son colores dinámicos: cambian solos cuando cambia el modo claro/oscuro, igual que
+/// el fondo del teclado del sistema, sin esperar a que nadie avise.
 struct Theme {
-    let dark: Bool
+    let dark: Bool   // se mantiene por compatibilidad; los colores ya no dependen de él
+
+    static func dyn(_ light: UIColor, _ dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
     // en iPadOS 26 todas las teclas tienen el mismo color, también las especiales
-    var keyBg: UIColor { dark ? UIColor(white: 67 / 255, alpha: 1) : .white }
-    var keyBgPressed: UIColor { dark ? UIColor(white: 105 / 255, alpha: 1) : UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1) }
+    var keyBg: UIColor { Theme.dyn(.white, UIColor(white: 67 / 255, alpha: 1)) }
+    var keyBgPressed: UIColor { Theme.dyn(UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1), UIColor(white: 105 / 255, alpha: 1)) }
     var specialBg: UIColor { keyBg }
     var specialBgPressed: UIColor { keyBgPressed }
-    var text: UIColor { dark ? UIColor(white: 250 / 255, alpha: 1) : UIColor(white: 5 / 255, alpha: 1) }
-    var secondaryText: UIColor { dark ? UIColor(white: 123 / 255, alpha: 1) : UIColor(red: 148 / 255, green: 149 / 255, blue: 151 / 255, alpha: 1) }
+    var text: UIColor { Theme.dyn(UIColor(white: 5 / 255, alpha: 1), UIColor(white: 250 / 255, alpha: 1)) }
+    var secondaryText: UIColor { Theme.dyn(UIColor(red: 148 / 255, green: 149 / 255, blue: 151 / 255, alpha: 1), UIColor(white: 123 / 255, alpha: 1)) }
     var accent: UIColor { UIColor.systemBlue }
     var barText: UIColor { text }
-    var barSeparator: UIColor { dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.14) }
-    var popupBg: UIColor { dark ? UIColor(white: 0.30, alpha: 1) : .white }
+    var barSeparator: UIColor { Theme.dyn(UIColor(white: 0, alpha: 0.14), UIColor(white: 1, alpha: 0.16)) }
+    var barHighlight: UIColor { Theme.dyn(UIColor(white: 1, alpha: 0.75), UIColor(white: 1, alpha: 0.16)) }
+    var popupBg: UIColor { Theme.dyn(.white, UIColor(white: 0.30, alpha: 1)) }
 }
 
 /// Dónde va la etiqueta de una tecla especial (como en el teclado de Apple).
