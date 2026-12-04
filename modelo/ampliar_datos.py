@@ -70,9 +70,16 @@ def main():
     ap.add_argument("--procesos", type=int, default=8)
     ap.add_argument("--otros", type=float, default=0.2,
                     help="fracción de páginas no españolas que se usan (igual que preparar_datos.py)")
+    ap.add_argument("--solo-unir", action="store_true",
+                    help="no descargar más: unir lo que ya hay en datos/nuevos/")
     args = ap.parse_args()
     os.makedirs(NUEVOS, exist_ok=True)
+    if not args.solo_unir:
+        descargar(args)
+    unir()
 
+
+def descargar(args):
     import pyarrow.parquet as pq
     from huggingface_hub import HfApi, hf_hub_download
     shards = sorted(f for f in HfApi().list_repo_files(REPO, repo_type="dataset")
@@ -102,8 +109,11 @@ def main():
             except OSError:
                 pass
 
-    # Unir en un solo fichero; se escribe aparte y se renombra al final para que
-    # entrenar.py nunca vea un fichero a medias.
+
+def unir():
+    """Une los trozos en un solo fichero; se escribe aparte y se renombra al final para
+    que entrenar.py nunca vea un fichero a medias."""
+    t0 = time.time()
     partes = sorted(f for f in os.listdir(NUEVOS) if f.endswith(".bin"))
     for sufijo, salida in ((".bin", "tokens_train_2.bin"), (".bin.val", "tokens_val_2.bin")):
         tmp = os.path.join(DATOS, salida + ".tmp")
