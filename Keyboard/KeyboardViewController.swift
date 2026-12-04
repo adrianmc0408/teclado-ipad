@@ -188,6 +188,39 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }
     }
 
+    /// Campos donde no se corrige, no se sugiere ni se aprende nada: direcciones web,
+    /// correos, usuarios, contraseñas, códigos, o cuando la propia app pide que no se
+    /// corrija (como hace el teclado de Apple). Las zonas dinámicas siguen igual.
+    private var plainField: Bool {
+        if proxy.isSecureTextEntry == true { return true }
+        if proxy.autocorrectionType == .no { return true }
+        switch proxy.keyboardType ?? .default {
+        case .URL, .emailAddress: return true
+        default: break
+        }
+        if let t = proxy.textContentType ?? nil,
+           [.URL, .emailAddress, .username, .password, .newPassword, .oneTimeCode].contains(t) { return true }
+        return false
+    }
+
+    /// Lo que se está escribiendo parece una dirección aunque el campo sea normal
+    /// («mira www.google.com», «escribe a ana@gmail.com»): esa palabra no se corrige.
+    private func typingAddress() -> Bool {
+        let run = before.reversed().prefix { !$0.isWhitespace }
+        guard run.count > 1 else { return false }
+        let s = String(run.reversed()).lowercased()
+        if s.contains("://") || s.contains("@") || s.hasPrefix("www.") { return true }
+        // un punto con letras pegadas a los dos lados: «google.com», «archivo.pdf»
+        let c = Array(s)
+        for i in 1..<max(1, c.count - 1) where c[i] == "." && c[i - 1].isLetter && c[i + 1].isLetter {
+            return true
+        }
+        return false
+    }
+
+    /// Ni corrección, ni sugerencias, ni tildes, ni aprendizaje en este momento.
+    private var noCorrections: Bool { plainField || typingAddress() }
+
     private func updateShift() {
         guard kb.shift != .locked, kb.layer_ == .letters else { return }
         kb.shift = shouldAutoCap() ? .on : .off
@@ -209,7 +242,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func refreshSuggestionsNow() {
         let word = currentWord()
+        // el contexto se pone siempre: de él salen las zonas dinámicas
         engine.setContext(String(before.dropLast(word.count)))
+        bar.showsPaste = false
+        if noCorrections { bar.set([]); return }
         var corr: String?
         if !word.isEmpty {
             corr = engine.correction(for: word, touches: touchPoints(for: word),
@@ -217,8 +253,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                      keySize: kb.keySize)
         }
         bar.set(engine.suggestions(prefix: word, correction: corr))
-        // el botón de pegar ya lo pone iPadOS en su barra (deshacer, rehacer, pegar)
-        bar.showsPaste = false
+        // (el botón de pegar ya lo pone iPadOS en su barra: deshacer, rehacer, pegar)
     }
 
     private func touchPoints(for word: String) -> [CGPoint?] {
@@ -240,6 +275,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
         }
         guard !word.isEmpty else { return nil }
+        if noCorrections {
+            // dirección, correo, contraseña...: se deja tal cual y no se aprende como palabra;
+            // los toques sí enseñan al modelo de toque (salvo en contraseñas)
+            if proxy.isSecureTextEntry != true, wordTouches.count == word.count {
+                for t in wordTouches {
+                    if let p = t.point, let f = t.frame { touchModel.learn(letter: Fold.string(t.char), point: p, frame: f) }
+                }
+            }
+            lastCorrection = nil
+            return nil
+        }
         if let c = engine.correction(for: word, touches: touchPoints(for: word),
                                      centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
                                      keySize: kb.keySize) {
@@ -296,7 +342,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// «qué haces?»). Se llama con el «?» ya escrito. Dice si ha cambiado algo.
     private func checkQuestion() -> Bool {
         let b = before
-        guard b.hasSuffix("?") else { return false }
+        guard b.hasSuffix("?"), !noCorrections else { return false }
         let body = b.dropLast()
         var start = body.startIndex
         if let i = body.lastIndex(where: { ".!?¿\n".contains($0) }) { start = body.index(after: i) }
@@ -338,7 +384,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     func kbSpace() {
         let now = CACurrentMediaTime()
         let b = before
-        if now - lastSpace < 0.5, b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
+        // doble espacio = punto, pero no en direcciones ni correos
+        if now - lastSpace < 0.5, !plainField, b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
             proxy.deleteBackward()
             proxy.insertText(". ")
             lastSpace = 0
