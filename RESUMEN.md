@@ -49,6 +49,10 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Autocorrección**: usa el corrector del sistema (`UITextChecker` en español), la distancia a las teclas donde tocaste y el modelo de idioma. Se deshace pulsando borrar justo después, y entonces aprende la palabra.
 - **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
+- **Pulsaciones perdidas al escribir rápido** (4 dic 2026, sin probar aún en el iPad): se quita el retraso
+  de los gestos del sistema en el borde de abajo (`delaysTouchesBegan = false` en los reconocedores de la
+  ventana), los gestos de dos dedos piden más recorrido (pellizco 30 pt, trackpad 26 pt) para no tragarse
+  dos letras cuando se solapan pulsaciones, y las sugerencias se recalculan una vez por vuelta del bucle.
 - El botón de pegar lo pone iPadOS en su barra (deshacer/rehacer/pegar), que aparece sobre cualquier teclado de terceros y no se puede quitar. La barra de sugerencias propia va debajo, con 44 pt de alto.
 
 ## Lo que Apple no permite (decidido, no insistir)
@@ -68,6 +72,18 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   - `preparar_datos.py`, `entrenar.py`, `probar.py`. `probar.py` hace la inferencia de referencia en numpy, la que replica `NeuralLM.swift`.
 - **Primer entrenamiento** (portátil, RTX 4060, 60 min): pérdida 4,70; acierta la siguiente palabra a la primera el 15,3 % de las veces y entre 3 sugerencias el 27,3 %. **Fue muy lento** (5.000 tokens/s): con un lote de 256 no cabía en los 8 GB de VRAM y Windows usó la RAM del sistema. Solo vio un 10 % de los datos. **Ya está corregido** (lote 64 por defecto; la ventana muestra la VRAM usada).
 - Este primer modelo **ya va dentro de la app** desde la versión siguiente a v1.0.11.
+- **Segundo entrenamiento** (4 dic 2026, sobremesa RTX 4080): siguiendo desde el checkpoint, 30 min con
+  lote 256 y 10 min de cierre con lr bajo (`--seguir --minutos 10 --batch 256 --lr 2e-4`):
+  pérdida **4,115**, acierta a la primera el **20,3 %** y entre 3 sugerencias el **34,6 %**. Va en la app.
+  - La 4080 va a ~380k tokens/s. Lote 512 ya no cabe (Windows tira de la RAM), y `torch.compile` solo da un 3 %.
+  - El modelo de 11 M parámetros **se ha estancado**: casi todo son los 32.000 embeddings y las 4 capas
+    tienen solo ~3 M. Lo que más ayudó al final fue el cierre con lr bajo.
+  - Siguiente paso posible: modelo más grande desde cero (p. ej. `--dim 384 --capas 6 --cabezas 6`, ~23 MB;
+    `NeuralLM.swift` lee el tamaño del fichero, no hay que tocar la app; probar memoria en el iPad) y/o texto
+    más conversacional (mensajes, subtítulos), porque FineWeb son páginas web.
+  - `ampliar_datos.py` añade texto de FineWeb-2 (desde el final del dataset, sin repetir) con el mismo
+    vocabulario; `entrenar.py` usa todos los `datos/tokens_train*.bin`.
+  - El punto de guardado de la Release `datos-entrenamiento` sigue siendo el del primer entrenamiento.
 
 ### Continuar el entrenamiento en otro PC (p. ej. el sobremesa con RTX 4080)
 

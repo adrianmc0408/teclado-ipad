@@ -66,6 +66,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         refreshSuggestions()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // iPadOS retrasa los toques cerca del borde de la pantalla por si son un gesto del
+        // sistema (barra de inicio, Dock). En un teclado eso hace que, al escribir rápido,
+        // las pulsaciones de la fila de abajo lleguen tarde o se pierdan. El teclado de
+        // Apple no tiene ese retraso; aquí se quita a los reconocedores de la ventana.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         engine.save()
@@ -162,7 +171,21 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.shift = shouldAutoCap() ? .on : .off
     }
 
+    /// Pide recalcular las sugerencias. Se hace una sola vez por vuelta del bucle principal:
+    /// al escribir rápido llegan varias pulsaciones seguidas y recalcular tras cada una
+    /// (autocorrección, corrector del sistema...) retrasaba el tratamiento de los toques.
+    private var refreshPending = false
     private func refreshSuggestions() {
+        guard !refreshPending else { return }
+        refreshPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.refreshPending = false
+            self.refreshSuggestionsNow()
+        }
+    }
+
+    private func refreshSuggestionsNow() {
         let word = currentWord()
         engine.setContext(String(before.dropLast(word.count)))
         var corr: String?

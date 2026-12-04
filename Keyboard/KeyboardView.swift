@@ -509,21 +509,26 @@ final class KeyboardView: UIView {
         guard abs(a.startTime - b.startTime) < 0.25 else { return }
         let d0 = abs(a.start.x - b.start.x)
         let d1 = abs(a.last.x - b.last.x)
+        // Al escribir rápido es normal tener dos dedos a la vez (el siguiente baja antes de
+        // que suba el anterior) y que se desplacen un poco al levantarlos. Por eso los
+        // umbrales son amplios: un gesto de verdad recorre mucho más, y si se confunde con
+        // un gesto se pierden las dos letras.
         // los dedos se mueven en sentidos opuestos en horizontal: es un pellizco
         let dxa = a.last.x - a.start.x, dxb = b.last.x - b.start.x
-        if abs(d1 - d0) > 14, dxa * dxb < 0 {
+        if abs(d1 - d0) > 30, dxa * dxb < 0, abs(dxa) > 10, abs(dxb) > 10 {
             for f in active {
                 if let k = f.key { press(k, false); if f.mode == .flick { caps[k.index]?.setFlickPreview(false) } }
                 f.timer?.invalidate()
                 f.mode = .pinch
             }
-            startMorph(d0: d0)
+            // el teclado arranca casi donde está (como antes con 14 pt) en vez de saltar
+            startMorph(d0: d1 - (d1 > d0 ? 14 : -14))
             checkTwoFingerGesture()
             return
         }
         let ma = CGPoint(x: a.last.x - a.start.x, y: a.last.y - a.start.y)
         let mb = CGPoint(x: b.last.x - b.start.x, y: b.last.y - b.start.y)
-        if hypot(ma.x, ma.y) > 16, hypot(mb.x, mb.y) > 16, ma.x * mb.x + ma.y * mb.y > 0 {
+        if hypot(ma.x, ma.y) > 26, hypot(mb.x, mb.y) > 26, ma.x * mb.x + ma.y * mb.y > 0 {
             if let k = b.key { press(k, false) }
             b.timer?.invalidate()
             b.mode = .consumed
