@@ -182,6 +182,7 @@ final class TextEngine {
         // escribe sin tildes, así que «tambien» o «anos» están en él y sin esto se daban
         // por buenas
         if let fix = accentFix(typed) { return fix }
+        if let fix = nameFix(typed) { return fix }
         if isKnown(typed) { return nil }
         let tf = Fold.scalars(typed)
         let n = tf.count
@@ -256,20 +257,13 @@ final class TextEngine {
     private func accentFix(_ typed: String) -> String? {
         let low = typed.lowercased()
         guard !rejected.contains(low), let ids = lexicon.byLoose[Fold.looseKey(low)] else { return nil }
-        let raw = Array(low.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value })
+        let raw = TextEngine.rawScalars(low)
         let typedId = lexicon.id(of: low)
         var best: (p: Float, i: Int)?
         for i in ids where i != typedId {
             let w = lexicon.words[i]
             if TextEngine.neverAccent.contains(w) { continue }
-            let v = Array(w.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value })
-            guard v.count == raw.count else { continue }
-            // cada letra igual, o la escrita es la base sin marca de la de la variante
-            var onlyAdds = true
-            for j in 0..<v.count where v[j] != raw[j] {
-                if Fold.looseScalar(Fold.scalar(v[j])) != raw[j] { onlyAdds = false; break }
-            }
-            guard onlyAdds else { continue }
+            guard TextEngine.addsMarks(w, to: raw) else { continue }
             let p = wordProb(i)
             if best == nil || p > best!.p { best = (p, i) }
         }
@@ -282,6 +276,59 @@ final class TextEngine {
         }
         let out = matchCase(display(b.i), like: typed)
         return out == typed ? nil : out
+    }
+
+    /// Nombres propios: «garcia» → «García», «adrian» → «Adrián», «madrid» → «Madrid».
+    ///  - Tilde: si la forma con tilde, también nombre, es al menos 1,5 veces más frecuente
+    ///    (no se mira el contexto: el modelo apenas puede adivinar un nombre). «Oscar» o
+    ///    «Angela», que se escriben mucho sin tilde, se quedan como están.
+    ///  - Mayúscula: solo si el corrector de Apple da la palabra en minúscula por mal escrita.
+    ///    Así «universidad», «internet» o «iglesia», que en las noticias suelen ir con
+    ///    mayúscula, no se tocan.
+    private func nameFix(_ typed: String) -> String? {
+        let low = typed.lowercased()
+        guard !rejected.contains(low), let tid = lexicon.id(of: low), isName(tid) else { return nil }
+        let raw = TextEngine.rawScalars(low)
+        var target = tid
+        var bestU: Float = 0
+        for i in lexicon.byLoose[Fold.looseKey(low)] ?? [] where i != tid && isName(i) {
+            if lexicon.unigram[i] > bestU, TextEngine.addsMarks(lexicon.words[i], to: raw) {
+                bestU = lexicon.unigram[i]
+                target = i
+            }
+        }
+        if target != tid && bestU < 1.5 * lexicon.unigram[tid] { target = tid }
+        if target == tid {
+            // solo falta la mayúscula
+            guard typed == low else { return nil }
+            let ns = low as NSString
+            let r = checker.rangeOfMisspelledWord(in: low, range: NSRange(location: 0, length: ns.length),
+                                                  startingAt: 0, wrap: false, language: lang)
+            guard r.location != NSNotFound else { return nil }
+        }
+        let out = matchCase(display(target), like: typed)
+        return out == typed ? nil : out
+    }
+
+    /// Su forma preferida empieza por mayúscula y no es una sigla (PP, ONU...).
+    private func isName(_ i: Int) -> Bool {
+        let d = display(i)
+        return d.first?.isUppercase == true && d != d.uppercased()
+    }
+
+    private static func rawScalars(_ s: String) -> [UInt32] {
+        s.precomposedStringWithCanonicalMapping.unicodeScalars.map { $0.value }
+    }
+
+    /// `variant` es lo escrito con alguna tilde o eñe de más: cada letra es igual, o la
+    /// escrita es la base sin marca de la de la variante. Nunca quita una que hayas puesto.
+    private static func addsMarks(_ variant: String, to raw: [UInt32]) -> Bool {
+        let v = rawScalars(variant)
+        guard v.count == raw.count else { return false }
+        for j in 0..<v.count where v[j] != raw[j] {
+            if Fold.looseScalar(Fold.scalar(v[j])) != raw[j] { return false }
+        }
+        return true
     }
 
     private func editDistance(_ a: [UInt32], _ b: [UInt32]) -> Int {
