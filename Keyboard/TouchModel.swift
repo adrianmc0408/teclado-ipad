@@ -24,13 +24,13 @@ final class TouchModel {
         spreadVar = 0
         spreadN = 0
         dirty = 0
-        if let raw = UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] {
+        if let raw = Store.defaults.dictionary(forKey: key) as? [String: [Double]] {
             for (k, v) in raw where v.count == 3 {
                 offsets[k] = CGVector(dx: v[0], dy: v[1])
                 samples[k] = Int(v[2])
             }
         }
-        if let s = UserDefaults.standard.array(forKey: spreadKey) as? [Double], s.count == 2 {
+        if let s = Store.defaults.array(forKey: spreadKey) as? [Double], s.count == 2 {
             spreadVar = CGFloat(s[0])
             spreadN = Int(s[1])
         }
@@ -112,8 +112,8 @@ final class TouchModel {
     func save() {
         var raw: [String: [Double]] = [:]
         for (k, o) in offsets { raw[k] = [Double(o.dx), Double(o.dy), Double(samples[k] ?? 0)] }
-        UserDefaults.standard.set(raw, forKey: key)
-        UserDefaults.standard.set([Double(spreadVar), Double(spreadN)], forKey: spreadKey)
+        Store.defaults.set(raw, forKey: key)
+        Store.defaults.set([Double(spreadVar), Double(spreadN)], forKey: spreadKey)
         dirty = 0
     }
 }

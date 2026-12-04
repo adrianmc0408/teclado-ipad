@@ -9,12 +9,21 @@ struct TecladoApp: App {
 }
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var phase
     @State private var prueba = ""
     @State private var campoCopia = ""
     @State private var copia: CopiaDoc?
     @State private var exportando = false
     @State private var importando = false
+    @State private var importarCarpeta = false
     @State private var aviso = ""
+    @State private var refresco = 0
+
+    /// El teclado usa el mismo almacén que la app (lo apunta al aparecer).
+    private var compartido: Bool {
+        _ = refresco
+        return Store.isShared && Store.defaults.string(forKey: "grupoTeclado") != nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -41,55 +50,155 @@ struct ContentView: View {
                     TextEditor(text: $prueba)
                         .frame(minHeight: 160)
                 }
-                Section {
-                    TextField("", text: $campoCopia)
-                    Button("1. Preparar copia") { campoCopia = Copia.exportPrompt; aviso = "" }
-                    PasteButton(payloadType: String.self) { textos in
-                        guard let t = textos.first, t.contains(Copia.marker) else {
-                            aviso = "El portapapeles no tiene una copia: antes pulsa «Copiar lo aprendido» en la barra del teclado"
-                            return
-                        }
-                        copia = CopiaDoc(text: t)
-                        exportando = true
-                    }
-                    Button("Restaurar desde Archivos…") { importando = true }
-                    if !aviso.isEmpty { Text(aviso).foregroundStyle(.secondary) }
-                } header: {
-                    Text("Copia de seguridad")
-                } footer: {
-                    Text("Guarda lo que ha aprendido el teclado (tus palabras, tus frases, tus toques) por si borras la app. "
-                         + "Para guardar: pulsa «Preparar copia», toca el campo con el Teclado Dividido, pulsa «Copiar lo aprendido» "
-                         + "en su barra y luego «Pegar» aquí para guardarlo en Archivos. Para restaurar: elige el fichero, toca el "
-                         + "campo y pulsa «Restaurar lo aprendido» en la barra. Necesita «Permitir acceso total».")
+                if compartido { copiaAutomatica } else { copiaPorTeclado }
+                Section("Datos compartidos (diagnóstico)") {
+                    Text("App: " + Store.diagnosis).font(.footnote)
+                    Text("Teclado: " + teclado).font(.footnote)
                 }
             }
             .navigationTitle("Teclado Dividido")
             .fileExporter(isPresented: $exportando, document: copia, contentType: .json,
                           defaultFilename: "teclado-copia") { r in
-                if case .success = r { aviso = "✓ Copia guardada en Archivos" }
+                if case .success = r { marcarCopia(); aviso = "✓ Copia guardada en Archivos" }
             }
-            .fileImporter(isPresented: $importando, allowedContentTypes: [.json]) { r in
+            .fileImporter(isPresented: $importando,
+                          allowedContentTypes: importarCarpeta ? [.folder] : [.json]) { r in
                 guard case .success(let url) = r else { return }
-                let ok = url.startAccessingSecurityScopedResource()
-                defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url), let t = String(data: data, encoding: .utf8),
-                      t.contains(Copia.marker) else {
-                    aviso = "Ese fichero no es una copia del teclado"
-                    return
-                }
-                UIPasteboard.general.string = t
-                campoCopia = Copia.importPrompt
-                aviso = "Ahora toca el campo de arriba y pulsa «Restaurar lo aprendido» en la barra del teclado"
+                if importarCarpeta { elegirCarpeta(url) } else { restaurar(url) }
             }
+            .onChange(of: phase) { _, p in
+                if p == .active { refresco += 1; copiaDiaria() }
+            }
+            .onAppear { copiaDiaria() }
         }
     }
-}
 
-/// Los mismos textos que Keyboard/Backup.swift (la app no compila los ficheros del teclado).
-enum Copia {
-    static let exportPrompt = "⌨︎ Copia del teclado"
-    static let importPrompt = "⌨︎ Restaurar copia"
-    static let marker = "tecladoDividido.copia"
+    private var teclado: String {
+        _ = refresco
+        if let g = Store.defaults.string(forKey: "grupoTeclado") { return "✓ usa \(g)" }
+        return "todavía no ha aparecido con datos compartidos (escribe algo con él y vuelve)"
+    }
+
+    // MARK: copia con datos compartidos: la hace la app sola
+
+    private var copiaAutomatica: some View {
+        Section {
+            Text("Carpeta: " + (carpetaGuardada()?.lastPathComponent ?? "sin elegir"))
+            Button("Elegir carpeta para las copias…") { importarCarpeta = true; importando = true }
+            Button("Hacer copia ahora") { hacerCopia(avisar: true) }
+            Button("Restaurar desde Archivos…") { importarCarpeta = false; importando = true }
+            if let d = ultimaCopia() {
+                Text("Última copia: " + d.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+            }
+            if !aviso.isEmpty { Text(aviso).foregroundStyle(.secondary) }
+        } header: {
+            Text("Copia de seguridad")
+        } footer: {
+            Text("Guarda lo que ha aprendido el teclado (tus palabras, tus frases, tus toques) por si borras la app. "
+                 + "Con una carpeta elegida (mejor en iCloud Drive), la copia se hace sola cada día que abres la app.")
+        }
+    }
+
+    private func hacerCopia(avisar: Bool) {
+        guard let json = Backup.export() else { aviso = "No se ha podido preparar la copia"; return }
+        if let dir = carpetaGuardada() {
+            let ok = dir.startAccessingSecurityScopedResource()
+            defer { if ok { dir.stopAccessingSecurityScopedResource() } }
+            do {
+                try Data(json.utf8).write(to: dir.appendingPathComponent("teclado-copia.json"), options: .atomic)
+                marcarCopia()
+                if avisar { aviso = "✓ Copia guardada en «\(dir.lastPathComponent)»" }
+                return
+            } catch {
+                aviso = "No se ha podido escribir en la carpeta: elígela otra vez"
+            }
+        }
+        if avisar {
+            copia = CopiaDoc(text: json)
+            exportando = true
+        }
+    }
+
+    /// Una copia al día, sola, si hay carpeta elegida.
+    private func copiaDiaria() {
+        guard compartido, carpetaGuardada() != nil else { return }
+        if let d = ultimaCopia(), Date().timeIntervalSince(d) < 24 * 3600 { return }
+        hacerCopia(avisar: false)
+    }
+
+    private func elegirCarpeta(_ url: URL) {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        guard let b = try? url.bookmarkData() else { aviso = "No se puede usar esa carpeta"; return }
+        UserDefaults.standard.set(b, forKey: "carpetaCopias")
+        refresco += 1
+        hacerCopia(avisar: true)
+    }
+
+    private func carpetaGuardada() -> URL? {
+        _ = refresco
+        guard let b = UserDefaults.standard.data(forKey: "carpetaCopias") else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale) else { return nil }
+        if stale, let nb = try? url.bookmarkData() { UserDefaults.standard.set(nb, forKey: "carpetaCopias") }
+        return url
+    }
+
+    private func marcarCopia() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "ultimaCopia")
+        refresco += 1
+    }
+
+    private func ultimaCopia() -> Date? {
+        _ = refresco
+        let t = UserDefaults.standard.double(forKey: "ultimaCopia")
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    private func restaurar(_ url: URL) {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let t = String(data: data, encoding: .utf8),
+              t.contains(Backup.marker) else {
+            aviso = "Ese fichero no es una copia del teclado"
+            return
+        }
+        if compartido {
+            // directo al almacén compartido; el teclado lo vuelve a leer la próxima vez que aparece
+            guard let n = Backup.restore(t) else { aviso = "Ese fichero no es una copia del teclado"; return }
+            aviso = "✓ Restaurado: \(n) palabras tuyas. El teclado lo cargará la próxima vez que aparezca"
+        } else {
+            UIPasteboard.general.string = t
+            campoCopia = Backup.importPrompt
+            aviso = "Ahora toca el campo de arriba y pulsa «Restaurar lo aprendido» en la barra del teclado"
+        }
+    }
+
+    // MARK: copia sin datos compartidos: por el teclado y el portapapeles
+
+    private var copiaPorTeclado: some View {
+        Section {
+            TextField("", text: $campoCopia)
+            Button("1. Preparar copia") { campoCopia = Backup.exportPrompt; aviso = "" }
+            PasteButton(payloadType: String.self) { textos in
+                guard let t = textos.first, t.contains(Backup.marker) else {
+                    aviso = "El portapapeles no tiene una copia: antes pulsa «Copiar lo aprendido» en la barra del teclado"
+                    return
+                }
+                copia = CopiaDoc(text: t)
+                exportando = true
+            }
+            Button("Restaurar desde Archivos…") { importarCarpeta = false; importando = true }
+            if !aviso.isEmpty { Text(aviso).foregroundStyle(.secondary) }
+        } header: {
+            Text("Copia de seguridad")
+        } footer: {
+            Text("Guarda lo que ha aprendido el teclado (tus palabras, tus frases, tus toques) por si borras la app. "
+                 + "Para guardar: pulsa «Preparar copia», toca el campo con el Teclado Dividido, pulsa «Copiar lo aprendido» "
+                 + "en su barra y luego «Pegar» aquí para guardarlo en Archivos. Para restaurar: elige el fichero, toca el "
+                 + "campo y pulsa «Restaurar lo aprendido» en la barra. Necesita «Permitir acceso total».")
+        }
+    }
 }
 
 struct CopiaDoc: FileDocument {

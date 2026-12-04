@@ -50,6 +50,11 @@ jobs:
           mkdir -p Payload
           cp -R build/Release-iphoneos/TecladoDividido.app Payload/
           ls Payload/TecladoDividido.app/PlugIns
+          # firma provisional con el App Group (datos compartidos entre la app y el teclado):
+          # Sideloadly y atvloadly vuelven a firmar con tu cuenta y leen de aquí qué piden
+          codesign -f -s - --entitlements Firma/TecladoKeyboard.entitlements             Payload/TecladoDividido.app/PlugIns/TecladoKeyboard.appex
+          codesign -f -s - --entitlements Firma/TecladoDividido.entitlements Payload/TecladoDividido.app
+          codesign -d --entitlements - Payload/TecladoDividido.app/PlugIns/TecladoKeyboard.appex
           zip -qry TecladoDividido.ipa Payload
           ls -lh TecladoDividido.ipa
 

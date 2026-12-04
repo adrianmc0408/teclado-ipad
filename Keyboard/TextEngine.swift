@@ -57,7 +57,7 @@ final class TextEngine {
 
     private init() {
         let bundle = Bundle(for: TextEngine.self)
-        let saved = UserDefaults.standard.array(forKey: "pesoIdiomas") as? [Double]
+        let saved = Store.defaults.array(forKey: "pesoIdiomas") as? [Double]
         var ls: [Language] = []
         for (n, code) in ["es", "en"].enumerated() {
             let w = saved.flatMap { n < $0.count ? Float($0[n]) : nil } ?? (n == 0 ? 0.8 : 0.2)
@@ -165,7 +165,7 @@ final class TextEngine {
             l.weight = nw
         }
         if changed {
-            UserDefaults.standard.set(langs.map { Double($0.weight) }, forKey: "pesoIdiomas")
+            Store.defaults.set(langs.map { Double($0.weight) }, forKey: "pesoIdiomas")
         }
         return changed
     }
@@ -538,10 +538,10 @@ final class TextEngine {
     ]
     /// Palabras que ya no se corrigen: las elegiste tal cual en la barra o deshiciste su
     /// corrección dos veces.
-    private var rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
+    private var rejected = Set(Store.defaults.stringArray(forKey: "rechazadas") ?? [])
     /// Correcciones deshechas una vez (borrando justo después) y cuándo: puede ser sin querer
     /// o probando, así que hasta la segunda no cuentan, y una suelta caduca a los 30 días.
-    private var undone = UserDefaults.standard.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
+    private var undone = Store.defaults.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
     private static let undoExpiry: Double = 30 * 24 * 3600
 
     /// Pone la tilde, la eñe o el apóstrofo que falta si en esta frase la forma con ellos es
@@ -877,8 +877,8 @@ final class TextEngine {
         } else {
             undone[low] = now
         }
-        UserDefaults.standard.set(Array(rejected), forKey: "rechazadas")
-        UserDefaults.standard.set(undone, forKey: "deshechas2")
+        Store.defaults.set(Array(rejected), forKey: "rechazadas")
+        Store.defaults.set(undone, forKey: "deshechas2")
         version += 1
     }
 
@@ -886,25 +886,36 @@ final class TextEngine {
     /// se corrigiera nunca más, y probando el teclado es fácil que se colara alguna.
     private func forgetOldRejections() {
         let flag = "rechazadasLimpias1"
-        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        guard !Store.defaults.bool(forKey: flag) else { return }
         for w in rejected {
             UITextChecker.unlearnWord(w)
             user.forget(w)
         }
         rejected = []
-        UserDefaults.standard.set([String](), forKey: "rechazadas")
-        UserDefaults.standard.removeObject(forKey: "deshechas")
-        UserDefaults.standard.set(true, forKey: flag)
+        Store.defaults.set([String](), forKey: "rechazadas")
+        Store.defaults.removeObject(forKey: "deshechas")
+        Store.defaults.set(true, forKey: flag)
     }
 
     func save() { user.save() }
 
+    /// Marca de la última copia restaurada que se ha leído.
+    private var loadedRestore = Store.defaults.double(forKey: Backup.restoredKey)
+
+    /// Si la app ha restaurado una copia desde que se leyó lo aprendido, se vuelve a leer.
+    func reloadIfRestored() -> Bool {
+        guard Store.defaults.double(forKey: Backup.restoredKey) != loadedRestore else { return false }
+        reloadLearned()
+        return true
+    }
+
     /// Vuelve a leer lo aprendido tras restaurar una copia de seguridad.
     func reloadLearned() {
+        loadedRestore = Store.defaults.double(forKey: Backup.restoredKey)
         user.load()
         userFolded = [:]
-        rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
-        undone = UserDefaults.standard.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
+        rejected = Set(Store.defaults.stringArray(forKey: "rechazadas") ?? [])
+        undone = Store.defaults.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
         version += 1
     }
 }

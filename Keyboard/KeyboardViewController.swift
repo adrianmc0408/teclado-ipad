@@ -12,7 +12,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// contraseñas...) y el teclado queda más bajo.
     private var barVisible = true
     private var barH: CGFloat { barVisible ? KeyboardViewController.barHeight : 0 }
-    private let defaults = UserDefaults.standard
+    private let defaults = Store.defaults
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     /// Letras de la palabra actual con el punto donde se tocaron.
@@ -74,6 +74,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // datos compartidos con la app: se apunta para que la app lo vea, y si la app ha
+        // restaurado una copia, se vuelve a leer todo antes de escribir nada
+        if let g = Store.groupID { defaults.set(g, forKey: "grupoTeclado") }
+        if engine.reloadIfRestored() {
+            touchModel.load()
+            kb.split = defaults.bool(forKey: "dividido")
+        }
         lastKeyboardType = nil
         updateAppearance()
         updateShift()

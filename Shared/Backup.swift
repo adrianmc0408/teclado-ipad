@@ -4,10 +4,10 @@ import Foundation
 /// escribir detrás de cada una, los desvíos de tus toques, las correcciones rechazadas y el
 /// modo del teclado. Si se borra la app o falla una reinstalación, se recupera.
 ///
-/// Va por el portapapeles: la app y el teclado no comparten datos (haría falta un App
-/// Group, que necesita firma de Apple y la instalación sin firmar no lo tiene). En la app,
-/// un campo con el texto `exportPrompt` o `importPrompt` hace que la barra del teclado
-/// ofrezca copiar o restaurar; la app guarda en Archivos o pone la copia en el portapapeles.
+/// Con datos compartidos (App Group, ver Store) la app lee y escribe lo aprendido
+/// directamente. Si la instalación no los da, va por el portapapeles: en la app, un campo
+/// con el texto `exportPrompt` o `importPrompt` hace que la barra del teclado ofrezca copiar
+/// o restaurar; la app guarda en Archivos o pone la copia en el portapapeles.
 enum Backup {
     enum Action { case export, restore }
 
@@ -15,6 +15,7 @@ enum Backup {
     static let exportPrompt = "⌨︎ Copia del teclado"
     static let importPrompt = "⌨︎ Restaurar copia"
     static let marker = "tecladoDividido.copia"
+    static let restoredKey = "copiaRestaurada"
 
     static let keys = [
         "palabrasUsuario", "formasUsuario", "parejasUsuario", "rechazadas", "deshechas2",
@@ -33,7 +34,7 @@ enum Backup {
     static func export() -> String? {
         var d: [String: Any] = [marker: 1, "fecha": Date().timeIntervalSince1970]
         for k in keys {
-            if let v = UserDefaults.standard.object(forKey: k) { d[k] = v }
+            if let v = Store.defaults.object(forKey: k) { d[k] = v }
         }
         guard JSONSerialization.isValidJSONObject(d),
               let data = try? JSONSerialization.data(withJSONObject: d) else { return nil }
@@ -46,8 +47,10 @@ enum Backup {
               let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               d[marker] != nil else { return nil }
         for k in keys {
-            if let v = d[k], !(v is NSNull) { UserDefaults.standard.set(v, forKey: k) }
+            if let v = d[k], !(v is NSNull) { Store.defaults.set(v, forKey: k) }
         }
+        // el teclado, al ver la marca cambiada, vuelve a leerlo todo
+        Store.defaults.set(Date().timeIntervalSince1970, forKey: restoredKey)
         return (d["palabrasUsuario"] as? [String: Any])?.count ?? 0
     }
 }
