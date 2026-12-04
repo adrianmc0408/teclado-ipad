@@ -62,12 +62,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        switch proxy.keyboardType ?? .default {
-        case .numberPad, .decimalPad, .numbersAndPunctuation, .phonePad, .asciiCapableNumberPad:
-            kb.layer_ = .numbers
-        default:
-            kb.layer_ = .letters
-        }
+        lastKeyboardType = nil
         updateAppearance()
         updateShift()
         refreshSuggestions()
@@ -143,6 +138,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.overrideUserInterfaceStyle = .unspecified
         }
         kb.showsGlobe = needsInputModeSwitchKey
+        adaptToField()
         let (label, blue): (String, Bool) = {
             switch self.proxy.returnKeyType ?? .default {
             case .go: return ("ir", true)
@@ -159,6 +155,39 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         }()
         kb.enterLabel = label
         kb.enterBlue = blue
+    }
+
+    /// Adapta el teclado al campo, como el de Apple: números de entrada en campos numéricos
+    /// y teclas propias en direcciones, correos y redes. La capa solo se cambia cuando
+    /// cambia el tipo de campo (pasar a otro campo sin cerrar el teclado también cuenta),
+    /// para no deshacer un cambio a números que hayas hecho tú mientras escribes.
+    private var lastKeyboardType: UIKeyboardType?
+    private func adaptToField() {
+        let type = proxy.keyboardType ?? .default
+        if type != lastKeyboardType {
+            lastKeyboardType = type
+            switch type {
+            case .numberPad, .decimalPad, .numbersAndPunctuation, .phonePad, .asciiCapableNumberPad:
+                kb.layer_ = .numbers
+            default:
+                kb.layer_ = .letters
+            }
+        }
+        kb.field = fieldKind
+    }
+
+    private var fieldKind: FieldKind {
+        switch proxy.keyboardType ?? .default {
+        case .URL, .webSearch: return .url
+        case .emailAddress: return .email
+        case .twitter: return .social
+        default: break
+        }
+        if let t = proxy.textContentType ?? nil {
+            if t == .URL { return .url }
+            if t == .emailAddress { return .email }
+        }
+        return .normal
     }
 
     // MARK: texto

@@ -2,6 +2,11 @@ import UIKit
 
 enum Layer { case letters, numbers, symbols }
 
+/// Tipo de campo que pide la app. Como en el teclado de Apple, cambia las teclas de
+/// junto a la barra espaciadora: «/» y «.com» en direcciones, «@» y «.» en correos,
+/// «@» y «#» en redes sociales.
+enum FieldKind { case normal, url, email, social }
+
 enum KeyKind: Equatable {
     case char(String)       // letra o signo
     case shift
@@ -25,9 +30,13 @@ struct KeyDef {
     var units: CGFloat = 1
     var flex: CGFloat = 0
     var spacer = false        // hueco invisible (sangría)
+    var bottom = false        // tecla del tipo de campo en la fila de abajo: solo contacto directo
 
     static func c(_ ch: String, _ flick: String? = nil) -> KeyDef {
         KeyDef(kind: .char(ch), label: ch, flick: flick)
+    }
+    static func extra(_ ch: String, _ flick: String? = nil, units: CGFloat = 1) -> KeyDef {
+        KeyDef(kind: .char(ch), label: ch, flick: flick, units: units, bottom: true)
     }
     static func gap(_ u: CGFloat) -> KeyDef {
         KeyDef(kind: .char(""), label: "", units: u, spacer: true)
@@ -56,7 +65,17 @@ enum Layouts {
 
     // MARK: teclado completo (iPad 11", con deslizamientos)
 
-    static func full(_ layer: Layer) -> [[KeyDef]] {
+    /// Teclas que añade el tipo de campo (solo en la capa de letras).
+    static func fieldKeys(_ f: FieldKind) -> [KeyDef] {
+        switch f {
+        case .normal: return []
+        case .url: return [.extra("/", ":"), .extra(".com", ".es", units: 1.3)]
+        case .email: return [.extra("@", "_"), .extra(".", "-")]
+        case .social: return [.extra("@"), .extra("#")]
+        }
+    }
+
+    static func full(_ layer: Layer, field: FieldKind = .normal) -> [[KeyDef]] {
         // proporciones medidas en el teclado de iPadOS 26 (iPad Pro 11"):
         // fila 1 = tab 1 + 10 letras + borrar 1,3 → 12,3 teclas de ancho
         switch layer {
@@ -73,7 +92,7 @@ enum Layouts {
                 [.k(.shift, "", flex: 1.88), .c("z", "%"), .c("x", "_"), .c("c", "-"), .c("v", "="),
                  .c("b", "/"), .c("n", ";"), .c("m", ":"), .c(",", "!"), .c(".", "?"),
                  .k(.shift, "", flex: 1.58)],
-                bottomRow(numLabel, .numbers),
+                bottomRow(numLabel, .numbers, extras: fieldKeys(field)),
             ]
         case .numbers:
             return [
@@ -104,10 +123,10 @@ enum Layouts {
         }
     }
 
-    private static func bottomRow(_ layerLabel: String, _ target: Layer) -> [KeyDef] {
+    private static func bottomRow(_ layerLabel: String, _ target: Layer, extras: [KeyDef] = []) -> [KeyDef] {
         [.k(.globe, "", units: 1), .k(.layer(target), layerLabel, units: 1), .k(.splitToggle, "", units: 1),
-         .k(.space, "", flex: 1),
-         .k(.layer(target), layerLabel, units: 1.5), .k(.dismiss, "", units: 1.5)]
+         .k(.space, "", flex: 1)] + extras +
+        [.k(.layer(target), layerLabel, units: 1.5), .k(.dismiss, "", units: 1.5)]
     }
 
     // MARK: teclado dividido
@@ -115,8 +134,12 @@ enum Layouts {
     struct Split { var left: [[KeyDef]]; var right: [[KeyDef]]
                    var ghostsLeft: [String?]; var ghostsRight: [String?] }
 
-    static func split(_ layer: Layer) -> Split {
+    static func split(_ layer: Layer, field: FieldKind = .normal) -> Split {
         let f = full(layer)
+        // teclas del tipo de campo: una en cada mitad, por fuera de la barra espaciadora
+        // (los espacios siguen junto al hueco, donde caen los pulgares)
+        let ex = layer == .letters ? fieldKeys(field) : []
+        let exL = ex.count > 0 ? [ex[0]] : [], exR = ex.count > 1 ? [ex[1]] : []
         func chars(_ row: [KeyDef]) -> [KeyDef] { row.filter { $0.text != nil && !$0.spacer } }
         let r1 = chars(f[0]), r2 = chars(f[1]), r3 = chars(f[2])
         let otherLayer: Layer = layer == .letters ? .numbers : .letters
@@ -127,13 +150,13 @@ enum Layouts {
             Array(r1[0..<5]),
             [.gap(0.35)] + Array(r2[0..<5]),
             [r3left] + Array(r3[0..<4]),
-            [.k(.layer(otherLayer), layerLabel, units: 1.35), .k(.globe, "", units: 1), .k(.space, "", flex: 1)],
+            [.k(.layer(otherLayer), layerLabel, units: 1.35), .k(.globe, "", units: 1)] + exL + [.k(.space, "", flex: 1)],
         ]
         let right: [[KeyDef]] = [
             Array(r1[5...]) + [.k(.delete, "", units: 1.4)],
             Array(r2[5...]) + [.k(.enter, "", units: 1.4)],
             Array(r3[4...]) + [layer == .letters ? .k(.shift, "", units: 1.4) : r3left],
-            [.k(.space, "", flex: 1), .k(.layer(otherLayer), layerLabel, units: 1.35), .k(.dismiss, "", units: 1)],
+            [.k(.space, "", flex: 1)] + exR + [.k(.layer(otherLayer), layerLabel, units: 1.35), .k(.dismiss, "", units: 1)],
         ]
         // teclas fantasma: la primera letra de la otra mitad, justo al otro lado del hueco
         let gl: [String?] = [r1.count > 5 ? r1[5].text : nil, r2.count > 5 ? r2[5].text : nil, r3.count > 4 ? r3[4].text : nil]
@@ -154,6 +177,7 @@ enum Layouts {
         "s": ["ß"],
         "y": ["ÿ"],
         ".": ["…"],
+        ".com": [".es", ".net", ".org", ".eu", ".dev"],
         "-": ["–", "—", "•"],
         "?": ["¿"],
         "!": ["¡"],

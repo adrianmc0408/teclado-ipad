@@ -31,6 +31,8 @@ final class KeyboardView: UIView {
     var enterLabel = "" { didSet { if oldValue != enterLabel { refreshLabels() } } }
     var enterBlue = false { didSet { if oldValue != enterBlue { refreshLabels() } } }
     var showsGlobe = true { didSet { refreshLabels() } }
+    /// Tipo de campo: añade «/ .com», «@ .» o «@ #» junto a la barra espaciadora.
+    var field: FieldKind = .normal { didSet { if oldValue != field { rebuild() } } }
 
     private(set) var keys: [PlacedKey] = []
     private var caps: [Int: KeyCapView] = [:]
@@ -134,14 +136,14 @@ final class KeyboardView: UIView {
         }
 
         if !sp {
-            let rowsDef = Layouts.full(layer_)
+            let rowsDef = Layouts.full(layer_, field: field)
             let width = b.width - 2 * m.margin
             for (r, row) in rowsDef.enumerated() {
                 let y = rowY(r)
                 placed += placeRow(row, x0: m.margin, width: width, y: y)
             }
         } else {
-            let s = Layouts.split(layer_)
+            let s = Layouts.split(layer_, field: field)
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
             for r in 0..<4 {
@@ -254,6 +256,7 @@ final class KeyboardView: UIView {
         // teclas especiales: contacto directo
         for k in keys where !k.ghost && !k.def.isLetter {
             if k.frame.insetBy(dx: -4, dy: -5).contains(p) {
+                if k.def.bottom { return k }
                 if case .char = k.def.kind {
                     // signos (coma, punto...) se tratan como letras más abajo
                 } else {
@@ -262,7 +265,8 @@ final class KeyboardView: UIView {
             }
         }
         let cands = keys.filter {
-            guard $0.def.text != nil, !$0.def.spacer else { return false }
+            // las teclas del tipo de campo no entran: no deben robar toques a las letras
+            guard $0.def.text != nil, !$0.def.spacer, !$0.def.bottom else { return false }
             return $0.frame.insetBy(dx: -$0.frame.width * 0.7, dy: -$0.frame.height * 0.6).contains(p)
         }
         if cands.isEmpty { return nil }
@@ -482,7 +486,7 @@ final class KeyboardView: UIView {
             if let pop = popup {
                 let i = pop.index(forX: f.last.x)
                 var text = pop.options[i]
-                if shift != .off { text = text.uppercased() }
+                if shift != .off, text.first?.isLetter == true { text = text.uppercased() }
                 delegate?.kbInsert(text, at: nil, key: nil)
                 afterChar()
             }
@@ -604,7 +608,7 @@ final class KeyboardView: UIView {
     private func morphIds(_ k: PlacedKey, splitMode: Bool) -> [String] {
         let side = k.frame.midX < bounds.midX ? "L" : "R"
         switch k.def.kind {
-        case .char(let s): return ["c:" + s]
+        case .char(let s): return [(k.def.bottom ? "b:" : "c:") + s]
         case .space: return splitMode ? ["space" + side] : ["spaceL", "spaceR"]
         case .shift: return ["shift" + side]
         case .layer: return ["layer" + side + k.def.label]
