@@ -640,8 +640,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// Emoji en la barra en vez de la sugerencia menos probable (nunca en vez de la
     /// corrección marcada ni de lo que has escrito tal cual).
     private func placeEmoji(_ e: String, in s: inout [Suggestion]) {
-        let et = Emojis.conTono(e)
-        let em = Suggestion(title: et, text: et, emoji: true)
+        let em = Suggestion(title: e, text: e, emoji: true)
         if s.count < 3 { s.append(em); return }
         if let i = s.lastIndex(where: { !$0.highlighted && !$0.quoted }) { s[i] = em }
     }
@@ -653,6 +652,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             if let p = wordBefore(dropping: word.count) { engine.learnPair(p, word) }
             engine.learn(word)
             proxy.insertText(" ")
+            Emojis.aprender(e, tras: word)
+        } else if let p = wordBefore(dropping: 0) {
+            Emojis.aprender(e, tras: p)
         }
         proxy.insertText(e + " ")
         Emojis.usado(e)
@@ -727,6 +729,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func insertEmoji(_ e: String) {
+        // el emoji que pones tras una palabra («vamos 💪») se aprende para sugerirlo
+        let b = before
+        let trimmed = b.hasSuffix("  ") ? "" : (b.hasSuffix(" ") ? String(b.dropLast()) : b)
+        let w = String(trimmed.reversed().prefix { $0.isLetter }.reversed())
+        if !w.isEmpty { Emojis.aprender(e, tras: w) }
         proxy.insertText(e)
         Emojis.usado(e)
         autoSpace = false

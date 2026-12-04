@@ -962,6 +962,7 @@ final class TextEngine {
     func forget(_ word: String) {
         let low = word.lowercased()
         user.forget(low)
+        Emojis.olvidar(low)
         UITextChecker.unlearnWord(word)
         UITextChecker.unlearnWord(low)
         rejected.remove(low)

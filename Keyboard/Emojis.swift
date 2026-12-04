@@ -119,58 +119,69 @@ enum Emojis {
 
     // MARK: sugerencia tras una palabra
 
-    /// El emoji que va con una palabra («gracias» → 🙏), si hay uno claro.
+    /// El emoji que va con una palabra, si hay uno claro. Por orden: el que sueles poner tú
+    /// detrás de ella, las risas («jajaja» → 😂) y las palabras clave oficiales de Unicode en
+    /// español («cerveza» → 🍺; `Resources/emojis_palabras.tsv`, generado con
+    /// `modelo/generar_palabras_emoji.py`). Con el tono de piel que elegiste.
     static func para(_ palabra: String) -> String? {
-        let w = palabra.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        let w = plegar(palabra)
         guard w.count >= 2 else { return nil }
+        if let e = tuyo(w) { return conTono(e) }
         for r in ["jaja", "jeje", "jiji", "haha", "jsjs", "jajs", "xdd"] where w.hasPrefix(r) { return "😂" }
         if w == "xd" { return "😂" }
-        return porPalabra[w]
+        for v in [w, w.hasSuffix("s") ? String(w.dropLast()) : "", w.hasSuffix("es") ? String(w.dropLast(2)) : ""]
+            where v.count >= 3 {
+            if let e = porPalabra[v] { return conTono(e) }
+        }
+        return nil
     }
 
-    /// Palabras plegadas (minúscula, sin tildes; ñ → n).
-    private static let porPalabra: [String: String] = [
-        // saludos y cortesía
-        "hola": "👋", "holi": "👋", "holaa": "👋", "adios": "👋", "chao": "👋", "chau": "👋",
-        "gracias": "🙏", "graciass": "🙏", "porfa": "🙏", "porfi": "🙏", "please": "🙏", "thanks": "🙏",
-        "bravo": "👏", "aplausos": "👏", "ole": "👏",
-        "vale": "👍", "genial": "👍", "okey": "👌", "ok": "👌", "perfecto": "👌", "perfecta": "👌",
-        "guay": "😎", "cool": "😎", "crack": "😎", "top": "🔝",
-        // cariño
-        "amor": "❤️", "love": "❤️", "corazon": "❤️", "quiero": "❤️", "cari": "❤️", "carino": "❤️",
-        "beso": "😘", "besos": "😘", "besito": "😘", "besitos": "😘", "besazo": "😘", "muak": "😘", "mua": "😘",
-        "abrazo": "🤗", "abrazos": "🤗", "abrazote": "🤗",
-        "guapo": "😍", "guapa": "😍", "precioso": "😍", "preciosa": "😍", "bonito": "😍", "bonita": "😍",
-        "enamorado": "😍", "enamorada": "😍", "monada": "🥰", "mono": "🥰", "mona": "🥰",
-        // estados de ánimo
-        "feliz": "😊", "contento": "😊", "contenta": "😊", "happy": "😊", "alegria": "😊",
-        "triste": "😢", "sad": "😢", "pena": "😢", "lloro": "😭", "llorar": "😭", "llorando": "😭",
-        "enfadado": "😠", "enfadada": "😠", "cabreado": "😠", "cabreada": "😠", "rabia": "😠",
-        "cansado": "😴", "cansada": "😴", "sueno": "😴", "dormir": "😴", "dormido": "😴", "dormida": "😴", "siesta": "😴",
-        "miedo": "😱", "susto": "😱", "flipando": "🤯", "flipo": "🤯", "alucino": "🤯",
-        "wow": "😮", "guau": "😮", "anda": "😮", "sorpresa": "😮",
-        "uff": "😅", "ups": "😅", "uy": "😅", "vaya": "😅",
-        "pienso": "🤔", "pensar": "🤔", "duda": "🤔", "hmm": "🤔", "mmm": "🤔",
-        "lol": "😂", "risa": "😂", "risas": "😂", "gracioso": "😂", "graciosa": "😂",
-        "ojo": "👀", "cotilleo": "👀", "salseo": "👀", "muerto": "💀", "muerta": "💀",
-        "fuerza": "💪", "animo": "💪", "venga": "💪", "vamos": "💪", "suerte": "🍀",
-        "enfermo": "🤒", "enferma": "🤒", "fiebre": "🤒", "asco": "🤢",
-        // celebraciones
-        "fiesta": "🎉", "party": "🎉", "felicidades": "🎉", "enhorabuena": "🎉", "celebrar": "🥳",
-        "cumple": "🎂", "cumpleanos": "🎂", "tarta": "🎂", "regalo": "🎁", "regalos": "🎁",
-        "navidad": "🎄", "reyes": "👑", "boda": "💍",
-        // tiempo y lugares
-        "fuego": "🔥", "fire": "🔥", "calor": "🥵", "frio": "🥶", "sol": "☀️", "lluvia": "🌧️", "llueve": "🌧️",
-        "nieve": "❄️", "noche": "🌙", "playa": "🏖️", "piscina": "🏊", "vacaciones": "🌴", "viaje": "✈️",
-        "avion": "✈️", "aeropuerto": "✈️", "coche": "🚗", "tren": "🚆", "casa": "🏠", "trabajo": "💼", "curro": "💼",
-        "oficina": "💼", "reunion": "📅", "gimnasio": "🏋️", "gym": "🏋️", "correr": "🏃", "futbol": "⚽", "gol": "⚽",
-        "musica": "🎵", "cancion": "🎶", "peli": "🎬", "cine": "🍿", "libro": "📖", "estudiar": "📚", "examen": "📝",
-        "movil": "📱", "telefono": "📱", "llamo": "📞", "llamar": "📞", "llamada": "📞", "dinero": "💰", "pasta": "💰",
-        "perro": "🐶", "gato": "🐱", "bebe": "👶", "flor": "🌸", "flores": "💐", "estrella": "⭐",
-        // comida
-        "comida": "🍽️", "comer": "🍽️", "cena": "🍽️", "cenar": "🍽️", "hambre": "🤤", "rico": "😋", "rica": "😋",
-        "buenisimo": "😋", "buenisima": "😋", "delicioso": "😋", "pizza": "🍕", "hamburguesa": "🍔",
-        "cerveza": "🍺", "cervecita": "🍺", "cervezas": "🍻", "birra": "🍺", "birras": "🍻", "vino": "🍷",
-        "cafe": "☕", "cafelito": "☕", "coffee": "☕", "beer": "🍺", "paella": "🥘", "helado": "🍦",
-    ]
+    private static func plegar(_ w: String) -> String {
+        w.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+    }
+
+    private static let porPalabra: [String: String] = {
+        guard let url = Bundle(for: TextEngine.self).url(forResource: "emojis_palabras", withExtension: "tsv"),
+              let txt = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
+        var d: [String: String] = [:]
+        for l in txt.components(separatedBy: .newlines) {
+            let f = l.components(separatedBy: "\t")
+            if f.count == 2 { d[f[0]] = f[1] }
+        }
+        return d
+    }()
+
+    // MARK: los emojis que pones tú
+
+    private static let tuyosKey = "parejasEmoji"
+    private static var tuyos: [String: [String: Int]] {
+        Store.defaults.dictionary(forKey: tuyosKey) as? [String: [String: Int]] ?? [:]
+    }
+
+    /// El que más pones detrás de la palabra (2 veces o más).
+    private static func tuyo(_ w: String) -> String? {
+        guard let m = tuyos[w], let best = m.max(by: { $0.value < $1.value }), best.value >= 2 else { return nil }
+        return best.key
+    }
+
+    /// Has puesto `e` justo detrás de `palabra` (desde la barra o el panel).
+    static func aprender(_ e: String, tras palabra: String) {
+        let w = plegar(palabra)
+        guard (2...30).contains(w.count) else { return }
+        let base = item(e)?.base ?? e
+        var d = tuyos
+        d[w, default: [:]][base, default: 0] += 1
+        if d.count > 3000 {   // conserva las palabras con más emojis puestos
+            let keep = d.sorted { $0.value.values.reduce(0, +) > $1.value.values.reduce(0, +) }.prefix(2000)
+            d = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        Store.defaults.set(d, forKey: tuyosKey)
+    }
+
+    /// Al olvidar una palabra aprendida, también sus emojis.
+    static func olvidar(_ palabra: String) {
+        var d = tuyos
+        guard d.removeValue(forKey: plegar(palabra)) != nil else { return }
+        Store.defaults.set(d, forKey: tuyosKey)
+    }
 }
