@@ -23,10 +23,19 @@ enum Store {
         return out.filter { seen.insert($0).inserted }
     }
 
-    /// El grupo que de verdad funciona en esta instalación (nil si ninguno).
-    static let groupID: String? = candidates.first {
+    /// Los grupos que de verdad funcionan en esta instalación.
+    static let working: [String] = candidates.filter {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
     }
+
+    /// El grupo que se usa: el más corto de los nuestros. Sideloadly da a la app
+    /// «…tecladodividido.EQUIPO» y al teclado ese mismo y otro propio,
+    /// «…tecladodividido.EQUIPO.keyboard.EQUIPO»: el común es el más corto.
+    static let groupID: String? = working.sorted { a, b in
+        let ma = a.hasPrefix(baseGroup), mb = b.hasPrefix(baseGroup)
+        if ma != mb { return ma }
+        return a.count < b.count
+    }.first
 
     static var isShared: Bool { groupID != nil }
 
@@ -36,12 +45,17 @@ enum Store {
         return d
     }()
 
-    /// La primera vez con grupo, se pasa lo que el teclado tenía guardado en sus ajustes.
+    /// La primera vez con este grupo, se pasa lo que había guardado en otro sitio: en otro
+    /// grupo (la 1.0.38 y la 1.0.39 usaban en el teclado su grupo propio) o en los ajustes
+    /// propios. Una vez por programa (app y teclado tienen cada uno lo suyo).
     private static func migrate(into d: UserDefaults) {
-        let flag = "migradoAlGrupo"
+        let flag = "migradoAlGrupo." + (Bundle.main.bundleIdentifier ?? "")
         guard !d.bool(forKey: flag) else { return }
+        let sources = working.filter { $0 != groupID }.compactMap { UserDefaults(suiteName: $0) } + [.standard]
         for k in Backup.keys where d.object(forKey: k) == nil {
-            if let v = UserDefaults.standard.object(forKey: k) { d.set(v, forKey: k) }
+            for src in sources {
+                if let v = src.object(forKey: k) { d.set(v, forKey: k); break }
+            }
         }
         d.set(true, forKey: flag)
     }
