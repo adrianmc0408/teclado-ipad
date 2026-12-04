@@ -296,6 +296,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         // el contexto se pone siempre: de él salen las zonas dinámicas
         engine.setContext(String(before.dropLast(word.count)))
         bar.showsPaste = false
+        // en el campo de copia de seguridad de la app, la barra ofrece copiar o restaurar
+        if let a = Backup.action(for: before) {
+            let t = a == .export ? "Copiar lo aprendido" : "Restaurar lo aprendido"
+            bar.set([Suggestion(title: t, text: "", highlighted: true, action: a)])
+            return
+        }
         if noCorrections { bar.set([]); return }
         var corr: String?
         if !word.isEmpty {
@@ -326,6 +332,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
         }
         guard !word.isEmpty else { return nil }
+        let prevWord = wordBefore(dropping: word.count)
         if noCorrections {
             // dirección, correo, contraseña...: se deja tal cual y no se aprende como palabra;
             // los toques sí enseñan al modelo de toque (salvo en contraseñas)
@@ -344,6 +351,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             proxy.insertText(c)
             lastCorrection = (word, c, suffix, "")
             engine.learn(c)
+            if let p = prevWord { engine.learnPair(p, c) }
             return c
         }
         // palabra aceptada tal cual: sus pulsaciones enseñan al modelo de toque
@@ -353,8 +361,18 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
         }
         engine.learn(word)
+        if let p = prevWord { engine.learnPair(p, word) }
         lastCorrection = nil
         return word
+    }
+
+    /// La palabra justo antes de la actual (separadas por un espacio), para aprender qué
+    /// sueles escribir detrás de cada una. `dropping`: letras de la palabra actual.
+    private func wordBefore(dropping n: Int) -> String? {
+        let b = before.dropLast(n)
+        guard b.hasSuffix(" "), !b.hasSuffix("  ") else { return nil }
+        let w = String(b.dropLast().reversed().prefix { $0.isLetter || $0 == "'" }.reversed())
+        return w.isEmpty ? nil : w
     }
 
     /// Con la palabra recién terminada se mira si a la anterior le faltaba la tilde («que
@@ -547,9 +565,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: barra de sugerencias
 
     private func pick(_ s: Suggestion) {
+        if let a = s.action { backup(a); return }
         let word = currentWord()
+        let prevWord = wordBefore(dropping: word.count)
         for _ in 0..<word.count { proxy.deleteBackward() }
         proxy.insertText(s.text + " ")
+        if let p = prevWord { engine.learnPair(p, s.text) }
         if s.quoted {
             engine.learnRejected(s.text, corrected: nil, deliberate: true)
         } else {
@@ -559,6 +580,32 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         wordTouches = []
         lastSpace = 0
         updateShift()
+        refreshSuggestions()
+    }
+
+    /// Copiar o restaurar lo aprendido (ver Backup). Lo que pasa se escribe en el campo.
+    private func backup(_ a: Backup.Action) {
+        guard hasFullAccess else {
+            proxy.insertText(" — activa «Permitir acceso total» en Ajustes para usar el portapapeles")
+            return
+        }
+        switch a {
+        case .export:
+            engine.save()
+            touchModel.save()
+            guard let json = Backup.export() else { proxy.insertText(" — no se ha podido copiar"); return }
+            UIPasteboard.general.string = json
+            proxy.insertText(" ✓ copiado. Ahora pulsa «Guardar en Archivos»")
+        case .restore:
+            guard let s = UIPasteboard.general.string, let n = Backup.restore(s) else {
+                proxy.insertText(" — el portapapeles no tiene una copia del teclado")
+                return
+            }
+            engine.reloadLearned()
+            touchModel.load()
+            kb.split = defaults.bool(forKey: "dividido")
+            proxy.insertText(" ✓ restaurado: \(n) palabras tuyas")
+        }
         refreshSuggestions()
     }
 

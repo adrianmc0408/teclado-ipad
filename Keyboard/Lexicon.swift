@@ -64,12 +64,35 @@ final class UserLexicon {
     private var forms: [String: String]
     private let key = "palabrasUsuario"
     private let formsKey = "formasUsuario"
+    /// Lo que escribes detrás de cada palabra («nos» → «vemos»: 12 veces).
+    private(set) var pairs: [String: [String: Int]]
+    private let pairsKey = "parejasUsuario"
     private var dirty = 0
 
     init() {
+        counts = [:]
+        forms = [:]
+        pairs = [:]
+        load()
+    }
+
+    /// Lee lo guardado (también tras restaurar una copia de seguridad).
+    func load() {
         counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
         forms = UserDefaults.standard.dictionary(forKey: formsKey) as? [String: String] ?? [:]
+        pairs = UserDefaults.standard.dictionary(forKey: pairsKey) as? [String: [String: Int]] ?? [:]
+        dirty = 0
     }
+
+    func learnPair(_ a: String, _ b: String) {
+        let a = a.lowercased(), b = b.lowercased()
+        guard (1...30).contains(a.count), (2...30).contains(b.count) else { return }
+        pairs[a, default: [:]][b, default: 0] += 1
+        dirty += 1
+        if dirty >= 10 { save() }
+    }
+
+    func followers(_ a: String) -> [String: Int] { pairs[a] ?? [:] }
 
     func count(_ word: String) -> Int { counts[word.lowercased()] ?? 0 }
 
@@ -117,6 +140,15 @@ final class UserLexicon {
         }
         UserDefaults.standard.set(counts, forKey: key)
         UserDefaults.standard.set(forms, forKey: formsKey)
+        let nPairs = pairs.values.reduce(0) { $0 + $1.count }
+        if nPairs > 30000 {   // conserva las parejas más usadas
+            let keep = pairs.flatMap { a, f in f.map { (a, $0.key, $0.value) } }
+                .sorted { $0.2 > $1.2 }.prefix(20000)
+            var np: [String: [String: Int]] = [:]
+            for (a, b, c) in keep { np[a, default: [:]][b] = c }
+            pairs = np
+        }
+        UserDefaults.standard.set(pairs, forKey: pairsKey)
         dirty = 0
     }
 }

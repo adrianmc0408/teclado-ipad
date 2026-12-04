@@ -5,6 +5,7 @@ struct Suggestion {
     var text: String          // lo que se escribe
     var quoted = false        // la palabra tal cual la has escrito
     var highlighted = false   // la que se aplicará al pulsar espacio
+    var action: Backup.Action? = nil   // botón de la copia de seguridad, no una palabra
 }
 
 /// Un idioma: su vocabulario, su modelo neuronal y el corrector del sistema para él.
@@ -203,6 +204,13 @@ final class TextEngine {
             if let cached = userFolded[w] { f = cached } else { f = Fold.scalars(w); userFolded[w] = f }
             if f.count > pf.count, f.starts(with: pf) { acc[f[pf.count], default: 0] += 0.002 * Float(c) }
         }
+        // lo que sueles escribir detrás de la palabra anterior («nos v» → «vemos»)
+        if let pn = personalNext() {
+            for (w, c) in pn.follow where c >= 2 {
+                let f = foldedUser(w)
+                if f.count > pf.count, f.starts(with: pf) { acc[f[pf.count], default: 0] += pn.mix * Float(c) / Float(pn.n) }
+            }
+        }
         let total = acc.values.reduce(0, +)
         var out: [String: Float] = [:]
         if total > 0 {
@@ -255,6 +263,16 @@ final class TextEngine {
                     top.sort { $0.0 > $1.0 }
                 }
             }
+            if let pn = personalNext() {
+                for k in top.indices { top[k].0 *= 1 - pn.mix }
+                for (w, c) in pn.follow where c >= 2 {
+                    let d = displayFor(w)
+                    let p = pn.mix * Float(c) / Float(pn.n)
+                    if let k = top.firstIndex(where: { $0.1 == d }) { top[k].0 += p } else { top.append((p, d)) }
+                }
+                top.sort { $0.0 > $1.0 }
+                top = Array(top.prefix(3))
+            }
             return top.map { Suggestion(title: $0.1, text: $0.1) }
         }
         let pf = Fold.scalars(prefix)
@@ -266,6 +284,13 @@ final class TextEngine {
             scored += mine.prefix(6).map { ($0.0, l.lexicon.display[$0.1]) }
         }
         scored += personalCandidates(pf)
+        if let pn = personalNext() {
+            for (w, c) in pn.follow where c >= 2 {
+                let f = foldedUser(w)
+                guard f.count > pf.count, f.starts(with: pf) else { continue }
+                scored.append((pn.mix * Float(c) / Float(pn.n), displayFor(w)))
+            }
+        }
         scored.sort { $0.0 > $1.0 }
         var words: [String] = []
         for (_, d) in scored.prefix(8) {
@@ -564,33 +589,46 @@ final class TextEngine {
     func previousAccentFix(head: String, prev: String, cur: String, completion: @escaping (String) -> Void) {
         let l = dominant
         let low = prev.lowercased()
+        let h = TextEngine.contextTokens(head)
         // saludos y preguntas: el modelo los aprendió de la web, casi siempre sin tilde
         if spanishActive, !rejected.contains(low),
-           let r = TextEngine.greetingRule(low, cur.lowercased(), TextEngine.contextTokens(head)) {
+           let r = TextEngine.greetingRule(low, cur.lowercased(), h) ?? TextEngine.conjunctionRule(low, cur.lowercased(), h) {
             completion(matchCase(r, like: prev))
             return
         }
         guard l.weight >= 0.5, let m = l.lm, !rejected.contains(low),
-              let tid = l.lexicon.id(of: low), let cid = l.lexicon.id(of: cur.lowercased()),
-              let group = l.lexicon.byLoose[Fold.looseKey(low)] else { return }
+              let tid = l.lexicon.id(of: low), let cid = l.lexicon.id(of: cur.lowercased()) else { return }
         let raw = TextEngine.rawScalars(low)
-        let vars = group.filter { i in
+        let vars = (l.lexicon.byLoose[Fold.looseKey(low)] ?? []).filter { i in
             let w = l.lexicon.words[i]
             return i != tid && !TextEngine.neverAccent.contains(w) && TextEngine.addsMarks(w, to: raw)
         }
-        guard !vars.isEmpty else { return }
-        let ctx = TextEngine.ids(TextEngine.contextTokens(head), l)
+        // erratas que dan otra palabra que existe («la cada es» → «casa»): solo en español,
+        // que es donde está medido (modelo/probar_erratas.py)
+        let typos = spanishActive ? typoVariants(low, l).filter { $0 != tid } : []
+        guard !vars.isEmpty || !typos.isEmpty else { return }
+        let ctx = TextEngine.ids(h, l)
         queue.async { [weak self] in
             let a = m.nextProbs(ctx)
             func score(_ i: Int) -> Float { log(a[i] + 1e-12) + log(m.nextProbs(ctx + [i])[cid] + 1e-12) }
             let base = score(tid)
-            var best: (s: Float, i: Int)?
-            for v in vars.sorted(by: { a[$0] > a[$1] }).prefix(3) {
-                let s = score(v)
-                if best == nil || s > best!.s { best = (s, v) }
+            /// La mejor de `ids` si gana a lo escrito por más de `ratio`. Como P(siguiente) ≤ 1,
+            /// la que ni con eso llegaría no se calcula (cada una es una pasada del modelo).
+            func winner(_ ids: [Int], _ ratio: Float) -> Int? {
+                let need = base + log(ratio)
+                var b: (s: Float, i: Int)?
+                for v in ids.filter({ log(a[$0] + 1e-12) > need }).sorted(by: { a[$0] > a[$1] }).prefix(3) {
+                    let s = score(v)
+                    if s > need, b == nil || s > b!.s { b = (s, v) }
+                }
+                return b?.i
             }
             var out: String?
-            if let b = best, b.s - base > log(5) { out = l.lexicon.display[b.i] }
+            if let i = winner(vars, 5) { out = l.lexicon.display[i] }
+            // otra palabra: hace falta mucha más seguridad que para una tilde. Con ×50, en
+            // frases de chat arregla el 94 % de estas erratas y cambia el 0,07 % de las
+            // palabras buenas que tienen una vecina que existe
+            else if let i = winner(typos, 50) { out = l.lexicon.display[i] }
             guard let o = out else { return }
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -668,6 +706,57 @@ final class TextEngine {
         return prev[b.count]
     }
 
+    /// Teclas vecinas en el teclado (misma fila o la de al lado).
+    private static let typoNeighbors: [Character: [Character]] = {
+        let rows = ["qwertyuiop", "asdfghjklñ", "zxcvbnm"]
+        let shift: [Double] = [0, 0.35, 0.85]
+        var pos: [Character: (x: Double, r: Int)] = [:]
+        for (r, row) in rows.enumerated() {
+            for (i, c) in row.enumerated() { pos[c] = (Double(i) + shift[r], r) }
+        }
+        var out: [Character: [Character]] = [:]
+        for (a, pa) in pos {
+            out[a] = pos.compactMap { b, pb in
+                guard b != a, abs(pa.r - pb.r) <= 1 else { return nil }
+                return abs(pa.x - pb.x) <= (pa.r == pb.r ? 1.1 : 0.9) ? b : nil
+            }
+        }
+        return out
+    }()
+
+    /// Palabras del vocabulario que salen cambiando una letra por la de una tecla vecina.
+    private func typoVariants(_ w: String, _ l: Language) -> [Int] {
+        let chars = Array(w)
+        guard chars.count >= 2, chars.allSatisfy({ $0.isLetter }) else { return [] }
+        var out = Set<Int>()
+        for i in chars.indices {
+            let base: Character = chars[i] == "ñ" ? "ñ" : (Fold.string(String(chars[i])).first ?? chars[i])
+            for n in TextEngine.typoNeighbors[base] ?? [] {
+                var v = chars
+                v[i] = n
+                if let id = l.lexicon.id(of: String(v)) { out.insert(id) }
+            }
+        }
+        return Array(out)
+    }
+
+    /// «y» → «e» delante de i/hi («padres e hijos», «Juan e Isabel») y «o» → «u» delante de
+    /// o/ho («siete u ocho», «uno u otro»). No delante de hie/hia («agua y hielo»), ni con
+    /// la «y» que abre frase («¿Y Isabel?»).
+    private static func conjunctionRule(_ prev: String, _ cur: String, _ h: [String]) -> String? {
+        let f = Array(Fold.string(cur))
+        guard f.count >= 2 else { return nil }
+        let vowels: Set<Character> = ["a", "e", "o", "u"]
+        if prev == "y", !isStart(h) {
+            if f[0] == "i", !vowels.contains(f[1]) { return "e" }
+            if f[0] == "h", f[1] == "i", f.count > 2, !vowels.contains(f[2]) { return "e" }
+        }
+        if prev == "o" {
+            if f[0] == "o" || (f[0] == "h" && f[1] == "o") { return "u" }
+        }
+        return nil
+    }
+
     // MARK: vocabulario tuyo (lo que escribes, tus contactos y tus sustituciones)
 
     /// Nombres y apellidos de tus contactos («garcia» → «García»), del léxico que iPadOS
@@ -695,6 +784,31 @@ final class TextEngine {
         }
         contactNames = names
         shortcuts = subs
+        version += 1
+    }
+
+    /// Lo que sueles escribir detrás de la palabra anterior. `mix` es cuánto pesa frente
+    /// al modelo: crece con las veces que has escrito algo detrás de esa palabra, hasta 0,4.
+    private func personalNext() -> (mix: Float, follow: [String: Int], n: Int)? {
+        guard let prev = recentTokens.last, prev.first?.isLetter == true else { return nil }
+        let f = user.followers(prev)
+        let n = f.values.reduce(0, +)
+        guard n >= 2 else { return nil }
+        return (0.4 * Float(n) / Float(n + 5), f, n)
+    }
+
+    /// Cómo se escribe una palabra guardada en minúscula: la del vocabulario o la tuya.
+    private func displayFor(_ w: String) -> String {
+        if let i = dominant.lexicon.id(of: w) { return dominant.lexicon.display[i] }
+        for l in langs { if let i = l.lexicon.id(of: w) { return l.lexicon.display[i] } }
+        return user.form(w)
+    }
+
+    /// Has escrito `word` justo detrás de `prev`.
+    func learnPair(_ prev: String, _ word: String) {
+        let ok: (String) -> Bool = { !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0 == "'" } }
+        guard ok(prev), ok(word) else { return }
+        user.learnPair(prev, word)
         version += 1
     }
 
@@ -784,4 +898,13 @@ final class TextEngine {
     }
 
     func save() { user.save() }
+
+    /// Vuelve a leer lo aprendido tras restaurar una copia de seguridad.
+    func reloadLearned() {
+        user.load()
+        userFolded = [:]
+        rejected = Set(UserDefaults.standard.stringArray(forKey: "rechazadas") ?? [])
+        undone = UserDefaults.standard.dictionary(forKey: "deshechas2") as? [String: Double] ?? [:]
+        version += 1
+    }
 }

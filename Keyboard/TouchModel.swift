@@ -15,7 +15,15 @@ final class TouchModel {
     private var spreadN = 0
     private let spreadKey = "dispersionToques"
 
-    init() {
+    init() { load() }
+
+    /// Lee lo guardado (también tras restaurar una copia de seguridad).
+    func load() {
+        offsets = [:]
+        samples = [:]
+        spreadVar = 0
+        spreadN = 0
+        dirty = 0
         if let raw = UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]] {
             for (k, v) in raw where v.count == 3 {
                 offsets[k] = CGVector(dx: v[0], dy: v[1])

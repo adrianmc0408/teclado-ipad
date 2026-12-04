@@ -165,9 +165,9 @@ class Letras:
 
 
 # ---------------------------------------------------------------- simulación
-def frases(words, n_pal, rng):
+def frases(words, n_pal, rng, fichero="tokens_val.bin"):
     """(contexto_ids, palabra) del conjunto de validación, solo palabras escribibles."""
-    val = np.memmap(os.path.join(DATOS, "tokens_val.bin"), dtype=np.uint16, mode="r")
+    val = np.memmap(os.path.join(DATOS, fichero), dtype=np.uint16, mode="r")
     eos = np.flatnonzero(val == EOS)
     out = []
     for k in rng.permutation(len(eos) - 1):
@@ -191,6 +191,8 @@ def main():
     ap.add_argument("--modelos", default="respaldo_v2,salida")
     ap.add_argument("--dividido", action="store_true")
     ap.add_argument("--desvios", default="0.25,0.35")
+    ap.add_argument("--val", default="tokens_val.bin",
+                    help="frases de prueba: tokens_val.bin (web), tokens_val_movil.bin (chat como en el móvil)")
     ap.add_argument("--desconocidas", action="store_true",
                     help="como si cada palabra no estuviera en el vocabulario (nombres, jerga...)")
     args = ap.parse_args()
@@ -201,9 +203,9 @@ def main():
     letras = Letras(words)
     teclas, unit, rh = teclado(args.dividido)
     pos = {t.ch: t for t in teclas if not t.especial and not t.fantasma}
-    muestras = frases(words, args.palabras, rng)
+    muestras = frases(words, args.palabras, rng, args.val)
     n_letras = sum(len(pliega(words[t])) for _, t in muestras)
-    print(f"Teclado {'dividido' if args.dividido else 'completo'}, {len(muestras)} palabras, {n_letras} letras")
+    print(f"Teclado {'dividido' if args.dividido else 'completo'}, {len(muestras)} palabras, {n_letras} letras, frases de {args.val}")
 
     # P(palabra | contexto) de cada modelo (y sin modelo: solo frecuencias)
     fuentes = {"sin modelo (frecuencias)": [uni] * len(muestras)}
