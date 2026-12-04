@@ -17,6 +17,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     private var lastCorrection: (original: String, corrected: String, suffix: String, keep: String)?
     /// Texto tras deshacer una tilde puesta en la palabra anterior: ahí no se vuelve a poner.
     private var noRetroAt: String?
+    /// Corrección deshecha que todavía no cuenta. Si terminas la palabra tal cual (espacio,
+    /// punto, intro) se respeta y se apunta como rechazo; si sigues borrando o la cambias,
+    /// querías quitarla y no cuenta para nada (como Gboard).
+    private var pendingReject: (original: String, corrected: String, at: String)?
     private var lastSpace: TimeInterval = 0
 
     static let barHeight: CGFloat = 44
@@ -226,6 +230,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     @discardableResult
     private func applyAutocorrect(suffix: String) -> String? {
         let word = currentWord()
+        if let p = pendingReject {
+            pendingReject = nil
+            if before == p.at {
+                // acabas de deshacer la corrección y sigues con tu palabra: se respeta
+                engine.learnRejected(p.original, corrected: p.corrected, deliberate: false)
+                lastCorrection = nil
+                return word.isEmpty ? nil : word
+            }
+        }
         guard !word.isEmpty else { return nil }
         if let c = engine.correction(for: word, touches: touchPoints(for: word),
                                      centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
@@ -356,7 +369,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             // borrar justo después de una autocorrección la deshace
             for _ in 0..<(lc.corrected.count + lc.suffix.count) { proxy.deleteBackward() }
             proxy.insertText(lc.original + lc.keep)
-            engine.learnRejected(lc.original, corrected: lc.corrected, deliberate: false)
+            pendingReject = (lc.original, lc.corrected, before)
             if !lc.keep.isEmpty { noRetroAt = before }
             lastCorrection = nil
             wordTouches = []
