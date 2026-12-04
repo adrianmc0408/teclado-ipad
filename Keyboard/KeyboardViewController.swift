@@ -50,6 +50,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
         bar.onPick = { [weak self] s in self?.pick(s) }
         bar.onPaste = { [weak self] in self?.paste() }
+        bar.onDiagTouch = { [weak self] p in
+            guard let self = self else { return }
+            self.kb.diagBarTouch(at: self.bar.convert(p, to: self.kb))
+        }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
     }
 
@@ -106,6 +110,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func updateHeight() {
+        // mientras se divide o se junta manda kbMorphHeight; si no, cada pasada de
+        // colocación devolvía el alto al del modo de partida y el teclado no crecía
+        // hasta el final de la animación
+        if kb?.isMorphing == true { return }
         let w = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let split = kb?.split ?? false
         let target = (KeyboardViewController.barHeight + KeyboardView.keysHeight(width: w, split: split)).rounded()
