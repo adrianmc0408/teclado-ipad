@@ -34,7 +34,7 @@ final class SuggestionBar: UIView {
         }
         let cfg = UIImage.SymbolConfiguration(pointSize: 19, weight: .regular)
         pasteButton.setImage(UIImage(systemName: "doc.on.clipboard", withConfiguration: cfg), for: .normal)
-        pasteButton.addTarget(self, action: #selector(paste), for: .touchUpInside)
+        pasteButton.addTarget(self, action: #selector(pasteTapped), for: .touchUpInside)
         addSubview(pasteButton)
         apply()
     }
@@ -89,5 +89,5 @@ final class SuggestionBar: UIView {
         onPick?(items[b.tag])
     }
 
-    @objc private func paste() { onPaste?() }
+    @objc private func pasteTapped() { onPaste?() }
 }
