@@ -125,6 +125,21 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   (`tokens_charla_sub*.bin`, dos copias para que pesen casi la mitad) + `tokens_charla_web.bin` (= tildes).
   Reajuste: `entrenar.py --seguir --corpus charla --dim 384 --capas 6 --cabezas 6 --batch 256 --lr 3e-4
   --minutos 30`. `evaluar.py` compara modelos en conversación y en web con las mismas frases.
+  Resultado (v5, copia en `respaldo_v5_charla`): pérdida en diálogo 4,11 → 3,61, en web con tildes 3,96 → 4,04.
+  Pero «hola que tal» seguía sin tilde: en los subtítulos siempre pone «Hola, ¿qué tal?» y sin signos el modelo
+  no reconocía el contexto. `preparar_movil.py` hace una copia «escrita en el móvil» (70 % sin ¿¡, 50 % sin comas,
+  30 % sin punto final, con las tildes) que sustituye a `tokens_charla_sub_b.bin`, y se sigue 25 min con `--lr 2e-4`.
+  **v6 (va en la app, copia en `respaldo_v6_movil`)**, pérdida con `evaluar.py`:
+
+  | modelo | diálogo sin signos | diálogo | web con tildes |
+  |---|---|---|---|
+  | v4 tildes | 4,53 | 4,11 | **3,96** |
+  | v5 subtítulos | 4,09 | 3,61 | 4,04 |
+  | **v6 móvil** | **3,94** | **3,61** | 4,03 |
+
+  Ventaja de la tilde (v4 → v6): «hola que» + tal ×0,1 → ×2,3; «Que» + tal ×0,8 → ×30; «Hola, que» + tal ×1 → ×11;
+  «hola qué tal estas» → estás ×0,7 → ×25; «amigo mio» → mío ×4 → ×104. Las reglas fijas siguen para lo que no llega.
+  Medido con `probar_tildes.py` en web, v5 (×5): arregla el 82,8 % y estropea el 0,60 % (v4: 79,0 % y 0,43 %).
 - Modelos grandes preentrenados (GPT-2 español, Salamandra, Qwen…) no caben en un teclado (memoria, velocidad
   por pulsación). Se habló de usarlos como «profesor» (texto conversacional sintético) pero se aparcó: Adrián casi
   no usa la barra de sugerencias; lo suyo son las zonas y la autocorrección.
