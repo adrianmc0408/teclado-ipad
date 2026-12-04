@@ -163,9 +163,15 @@ final class AccentPopup: UIView {
     private(set) var options: [String] = []
     private var theme = Theme(dark: false)
     let cell: CGFloat
+    /// Junto al borde derecho las opciones van de derecha a izquierda (como en el teclado de
+    /// Apple): la primera queda encima de la tecla y las demás se abren hacia la izquierda.
+    let reversed: Bool
 
-    init(options: [String], theme: Theme, cell: CGFloat) {
+    static func width(count: Int, cell: CGFloat) -> CGFloat { 12 + CGFloat(count) * cell }
+
+    init(options: [String], theme: Theme, cell: CGFloat, reversed: Bool = false) {
         self.cell = cell
+        self.reversed = reversed
         super.init(frame: .zero)
         self.options = options
         self.theme = theme
@@ -178,7 +184,8 @@ final class AccentPopup: UIView {
         layer.shadowOffset = CGSize(width: 0, height: 2)
         isUserInteractionEnabled = false
         for (i, o) in options.enumerated() {
-            let l = UILabel(frame: CGRect(x: 6 + CGFloat(i) * cell, y: 6, width: cell, height: cell * 1.1))
+            let slot = reversed ? options.count - 1 - i : i
+            let l = UILabel(frame: CGRect(x: 6 + CGFloat(slot) * cell, y: 6, width: cell, height: cell * 1.1))
             l.text = o
             l.textAlignment = .center
             l.font = .systemFont(ofSize: cell * 0.45, weight: .regular)
@@ -189,7 +196,7 @@ final class AccentPopup: UIView {
             addSubview(l)
             labels.append(l)
         }
-        frame.size = CGSize(width: 12 + CGFloat(options.count) * cell, height: 12 + cell * 1.1)
+        frame.size = CGSize(width: AccentPopup.width(count: options.count, cell: cell), height: 12 + cell * 1.1)
         select(0)
     }
 
@@ -202,18 +209,9 @@ final class AccentPopup: UIView {
         }
     }
 
-    /// Dónde estaba el dedo al abrirse la ventana. La elección va relativa a ese punto:
-    /// sin mover el dedo queda la primera opción (la más habitual), aunque la ventana se
-    /// haya desplazado para caber junto al borde; cada casilla que se mueve, la siguiente.
-    var anchorX: CGFloat?
-
+    /// Opción que hay bajo el dedo: siempre la que se ve debajo, nada relativo.
     func index(forX x: CGFloat) -> Int {
-        let i: Int
-        if let a = anchorX {
-            i = Int(((x - a) / cell).rounded())
-        } else {
-            i = Int(floor((x - frame.minX - 6) / cell))
-        }
-        return max(0, min(options.count - 1, i))
+        let slot = max(0, min(options.count - 1, Int(floor((x - frame.minX - 6) / cell))))
+        return reversed ? options.count - 1 - slot : slot
     }
 }

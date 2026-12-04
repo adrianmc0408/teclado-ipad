@@ -494,15 +494,21 @@ final class KeyboardView: UIView {
         guard let k = f.key else { return }
         f.mode = .accents
         let opts = shift != .off ? options.map { $0.uppercased() } : options
-        let pop = AccentPopup(options: opts, theme: theme, cell: min(k.frame.width, 56))
-        var x = k.frame.minX - 6
-        x = max(4, min(x, bounds.width - pop.frame.width - 4))
+        let cell = min(k.frame.width, 56)
+        let w = AccentPopup.width(count: opts.count, cell: cell)
+        // la primera opción, justo encima de la tecla; si hacia la derecha no cabe, la ventana
+        // se abre hacia la izquierda con las opciones al revés (como el teclado de Apple), en
+        // vez de desplazarla: así lo que queda bajo el dedo es siempre lo que se elige
+        let reversed = k.frame.minX - 6 + w > bounds.width - 4
+        var x = reversed ? k.frame.maxX + 6 - w : k.frame.minX - 6
+        x = max(4, min(x, bounds.width - w - 4))
+        let pop = AccentPopup(options: opts, theme: theme, cell: cell, reversed: reversed)
         // encima de la tecla, pero sin pasar del borde de arriba de la barra de sugerencias
         // (más arriba ya no es nuestro y se veía cortada); en la fila de arriba tapa un poco la tecla
         let minY = -KeyboardViewController.barHeight + 4
         pop.frame.origin = CGPoint(x: x, y: max(minY, k.frame.minY - pop.frame.height - 4))
-        pop.anchorX = f.last.x
         addSubview(pop)
+        pop.select(pop.index(forX: f.last.x))
         popup = pop
         delegate?.kbFeedback(2)
     }
