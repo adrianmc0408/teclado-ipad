@@ -209,7 +209,12 @@ final class KeyboardView: UIView {
             letterLike = true
             text = upper && k.def.isLetter ? s.uppercased() : s
         case .shift:
-            symbol = shift == .off ? "shift" : "shift.fill"
+            // bloqueada: la flecha rellena con la raya debajo, como en el iPhone
+            switch shift {
+            case .off: symbol = "shift"
+            case .on: symbol = "shift.fill"
+            case .locked: symbol = "capslock.fill"
+            }
         case .capsLock:
             symbol = shift == .locked ? "capslock.fill" : "capslock"
         case .delete: symbol = "delete.left"
@@ -328,11 +333,16 @@ final class KeyboardView: UIView {
                 shiftHeld = true
                 typedWhileShiftHeld = false
                 let now = t.timestamp
-                if shift == .locked { shift = .off }
-                else if shift == .on && now - lastShiftTap < 0.35 { shift = .locked }
-                else if shift == .on { shift = .off }
-                else { shift = .on }
-                lastShiftTap = now
+                // dos toques seguidos bloquean siempre, como en el iPhone: aunque la
+                // mayúscula ya estuviera puesta sola al empezar la frase (el primer toque
+                // la quitaba y el segundo la volvía a poner, sin bloquear nunca)
+                if shift != .locked && now - lastShiftTap < 0.35 {
+                    shift = .locked
+                    lastShiftTap = 0
+                } else {
+                    shift = shift == .off ? .on : .off
+                    lastShiftTap = now
+                }
             case .layer(let l):
                 delegate?.kbFeedback(2)
                 layer_ = l
