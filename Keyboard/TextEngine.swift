@@ -224,7 +224,7 @@ final class TextEngine {
     /// Buena en cualquiera de los idiomas: no se corrige (como en el teclado de Apple, una
     /// palabra inglesa en medio de una frase en español se respeta).
     func isKnown(_ word: String) -> Bool {
-        if user.count(word) >= 2 { return true }
+        if user.count(word) >= 2 || contactNames[word.lowercased()] != nil { return true }
         if langs.contains(where: { $0.lexicon.id(of: word) != nil }) { return true }
         return langs.contains { checkerKnows(word, $0) }
     }
@@ -265,6 +265,7 @@ final class TextEngine {
             mine.sort { $0.0 > $1.0 }
             scored += mine.prefix(6).map { ($0.0, l.lexicon.display[$0.1]) }
         }
+        scored += personalCandidates(pf)
         scored.sort { $0.0 > $1.0 }
         var words: [String] = []
         for (_, d) in scored.prefix(8) {
@@ -295,6 +296,8 @@ final class TextEngine {
     /// Devuelve la palabra corregida o nil si la escrita parece correcta.
     /// `touches[j]` es dónde tocaste para la letra j (si se sabe).
     func correction(for typed: String, touches: [CGPoint?], centers: (String) -> [CGPoint], keySize: CGSize) -> String? {
+        // sustitución de texto del iPad («qtal» → «¿Qué tal?»), como el teclado de Apple
+        if let s = shortcuts[typed.lowercased()], !rejected.contains(typed.lowercased()) { return s }
         // «i» sola en inglés es «I»
         if typed == "i", let en = langs.first(where: { $0.code == "en" }), en.weight >= 0.5,
            !rejected.contains("i") {
@@ -315,7 +318,9 @@ final class TextEngine {
         for l in langs.sorted(by: { $0.weight > $1.weight }) where l.weight >= 0.3 {
             if let fix = nameFix(typed, l) { return fix }
         }
-        if user.count(typed) >= 2 { return nil }
+        // nombre de tus contactos que no está en el vocabulario: con su mayúscula y tildes
+        if let f = contactForm(typed) { return f }
+        if user.count(typed) >= 2 || contactNames[typed.lowercased()] != nil { return nil }
         // buena en un idioma en que puedes ir: se respeta
         for l in langs where l.weight >= 0.3 {
             if l.lexicon.id(of: typed) != nil || checkerKnows(typed, l) { return nil }
@@ -661,6 +666,75 @@ final class TextEngine {
             swap(&prev, &cur)
         }
         return prev[b.count]
+    }
+
+    // MARK: vocabulario tuyo (lo que escribes, tus contactos y tus sustituciones)
+
+    /// Nombres y apellidos de tus contactos («garcia» → «García»), del léxico que iPadOS
+    /// da a los teclados (`requestSupplementaryLexicon`).
+    private var contactNames: [String: String] = [:]
+    /// Sustituciones de Ajustes > General > Teclado («qtal» → «¿Qué tal?»).
+    private var shortcuts: [String: String] = [:]
+
+    func setSupplementary(_ entries: [(input: String, text: String)]) {
+        var names: [String: String] = [:]
+        var subs: [String: String] = [:]
+        for e in entries {
+            let input = e.input.trimmingCharacters(in: .whitespaces)
+            let text = e.text
+            guard !input.isEmpty, !text.isEmpty else { continue }
+            if input == text {
+                // contactos: vienen los nombres y apellidos sueltos
+                for part in text.split(separator: " ") where part.count >= 2 && part.allSatisfy({ $0.isLetter }) {
+                    let p = String(part)
+                    names[p.lowercased()] = p
+                }
+            } else if input.count >= 2, input.allSatisfy({ $0.isLetter || $0 == "'" }) {
+                subs[input.lowercased()] = text
+            }
+        }
+        contactNames = names
+        shortcuts = subs
+        version += 1
+    }
+
+    private func inAnyLexicon(_ w: String) -> Bool {
+        langs.contains { $0.lexicon.id(of: w) != nil }
+    }
+
+    private func foldedUser(_ w: String) -> [UInt32] {
+        if let f = userFolded[w] { return f }
+        let f = Fold.scalars(w)
+        userFolded[w] = f
+        return f
+    }
+
+    /// Escrito en minúscula y es un contacto que el vocabulario no tiene: su forma buena.
+    private func contactForm(_ typed: String) -> String? {
+        let low = typed.lowercased()
+        guard typed == low, !rejected.contains(low), let f = contactNames[low], f != typed,
+              !inAnyLexicon(low) else { return nil }
+        return f
+    }
+
+    /// Palabras que no están en el vocabulario del modelo pero son tuyas: las que has
+    /// escrito al menos dos veces («Wiloc», «jajaj») y los nombres de tus contactos. Sin
+    /// esto dejaban de corregirse, pero la barra nunca las ofrecía al empezar a escribirlas.
+    /// Pesan según las veces que las usas, por debajo de una palabra muy probable aquí.
+    private func personalCandidates(_ pf: [UInt32]) -> [(Float, String)] {
+        guard !pf.isEmpty else { return [] }
+        var out: [(Float, String)] = []
+        for (w, c) in user.counts where c >= 2 {
+            let f = foldedUser(w)
+            guard f.count > pf.count, f.starts(with: pf), !inAnyLexicon(w) else { continue }
+            out.append((min(0.002 * Float(c), 0.05), user.form(w)))
+        }
+        for (w, d) in contactNames where user.count(w) < 2 {
+            let f = foldedUser(w)
+            guard f.count > pf.count, f.starts(with: pf), !inAnyLexicon(w) else { continue }
+            out.append((0.001, d))
+        }
+        return out
     }
 
     // MARK: aprendizaje

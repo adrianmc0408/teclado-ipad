@@ -59,25 +59,43 @@ final class Lexicon {
 /// Palabras que escribe el usuario: se guardan en el iPad y pesan en las sugerencias.
 final class UserLexicon {
     private(set) var counts: [String: Int]
+    /// Cómo la escribes: la forma con mayúscula si nunca la has escrito en minúscula
+    /// («Wiloc», «Adrián»); "" si alguna vez la escribiste en minúscula.
+    private var forms: [String: String]
     private let key = "palabrasUsuario"
+    private let formsKey = "formasUsuario"
     private var dirty = 0
 
     init() {
         counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        forms = UserDefaults.standard.dictionary(forKey: formsKey) as? [String: String] ?? [:]
     }
 
     func count(_ word: String) -> Int { counts[word.lowercased()] ?? 0 }
+
+    /// Forma en que la sueles escribir (en minúscula si no tiene una con mayúscula).
+    func form(_ word: String) -> String {
+        let w = word.lowercased()
+        if let f = forms[w], !f.isEmpty { return f }
+        return w
+    }
 
     func learn(_ word: String, weight: Int = 1) {
         let w = word.lowercased()
         guard w.count >= 2, w.count <= 30 else { return }
         counts[w, default: 0] += weight
+        if word == w {
+            forms[w] = ""
+        } else if forms[w] == nil, word != word.uppercased() {
+            forms[w] = word     // primera vez y con mayúscula (no en siglas ni con bloqueo)
+        }
         dirty += 1
         if dirty >= 10 { save() }
     }
 
     func forget(_ word: String) {
         counts[word.lowercased()] = nil
+        forms[word.lowercased()] = nil
         save()
     }
 
@@ -95,8 +113,10 @@ final class UserLexicon {
         if counts.count > 20000 {   // conserva las más usadas
             let keep = counts.sorted { $0.value > $1.value }.prefix(15000)
             counts = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+            forms = forms.filter { counts[$0.key] != nil }
         }
         UserDefaults.standard.set(counts, forKey: key)
+        UserDefaults.standard.set(forms, forKey: formsKey)
         dirty = 0
     }
 }

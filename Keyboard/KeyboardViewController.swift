@@ -58,6 +58,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onPick = { [weak self] s in self?.pick(s) }
         bar.onPaste = { [weak self] in self?.paste() }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
+        // nombres de tus contactos y tus sustituciones de texto (lo único del iPad que
+        // iPadOS deja leer a un teclado; lo que aprendió el de Apple es privado)
+        requestSupplementaryLexicon { [weak self] lex in
+            self?.engine.setSupplementary(lex.entries.map { (input: $0.userInput, text: $0.documentText) })
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
