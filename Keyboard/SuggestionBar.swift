@@ -86,19 +86,6 @@ final class SuggestionBar: UIView {
         }
     }
 
-    /// Diagnóstico de toques: avisa de cada toque nuevo que recibe la barra.
-    var onDiagTouch: ((CGPoint) -> Void)?
-    private var lastDiagEvent: TimeInterval = -1
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let v = super.hitTest(point, with: event)
-        if v != nil, let e = event, e.type == .touches, e.timestamp != lastDiagEvent {
-            lastDiagEvent = e.timestamp     // UIKit puede preguntar varias veces por el mismo toque
-            onDiagTouch?(point)
-        }
-        return v
-    }
-
     @objc private func tap(_ b: UIButton) {
         guard b.tag < items.count else { return }
         onPick?(items[b.tag])

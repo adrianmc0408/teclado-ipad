@@ -15,7 +15,6 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbLayerChanged()
     func kbLetterProbabilities() -> [String: Float]
     func kbFeedback(_ kind: Int)    // 0 letra, 1 borrar, 2 modificador
-    func kbDiagnosticReport() -> [String]
 }
 
 /// El teclado: coloca las teclas, las dibuja y decide qué tecla ha pulsado cada dedo.
@@ -52,8 +51,6 @@ final class KeyboardView: UIView {
         var timer: Timer?
         var accum: CGFloat = 0
         var repeats = 0
-        var dot: UIView?          // diagnóstico: punto donde tocó
-        var outcome: UIColor?     // diagnóstico: qué pasó con el toque
         init(_ t: UITouch, _ p: CGPoint) {
             touch = t; start = p; last = p; startTime = t.timestamp
         }
@@ -65,8 +62,13 @@ final class KeyboardView: UIView {
     private var popup: AccentPopup?
     private var trackpadOn = false
 
-    /// Fondo «transparente» que sí recibe toques (ver init).
-    static let touchableClear = UIColor(white: 1, alpha: 0.01)
+    /// Fondo «transparente» que sí recibe toques (ver init). 0,5 % de opacidad: es 1/255 una
+    /// vez redondeado a 8 bits, lo mínimo que no se queda en cero (con cero se vuelven a
+    /// perder los toques). Negro en oscuro y blanco en claro, para que no se note el velo
+    /// (con blanco al 1 % se notaba un poco en modo oscuro).
+    static let touchableClear = UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.005) : UIColor(white: 1, alpha: 0.005)
+    }
 
     init(touchModel: TouchModel) {
         self.touchModel = touchModel
@@ -75,8 +77,8 @@ final class KeyboardView: UIView {
         // NO usar .clear: en un teclado de terceros iOS no entrega los toques que caen en
         // zonas totalmente transparentes. Los huecos entre teclas eran transparentes y los
         // toques en el borde de las teclas (sobre todo el de arriba, porque iPadOS sitúa el
-        // toque algo por encima de la yema) se perdían sin llegar al teclado. Un 1 % de
-        // opacidad no se ve, pero hace que toda la superficie reciba toques.
+        // toque algo por encima de la yema) se perdían sin llegar al teclado. Un fondo casi
+        // invisible hace que toda la superficie reciba toques.
         backgroundColor = KeyboardView.touchableClear
         addSubview(globeButton)
     }
@@ -303,14 +305,12 @@ final class KeyboardView: UIView {
             let f = Finger(t, p)
             f.key = resolve(p)
             fingers.append(f)
-            f.dot = diagDot(at: p)
-            if trackpadOn { f.mode = .consumed; f.outcome = Diag.gesture; continue }
+            if trackpadOn { f.mode = .consumed; continue }
             guard let k = f.key else { f.mode = .consumed; continue }
             press(k, true)
             switch k.def.kind {
             case .delete:
                 delegate?.kbFeedback(1)
-                f.outcome = Diag.special
                 f.mode = .deleting
                 delegate?.kbDelete(repeatCount: 0)
                 f.timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self, weak f] _ in
@@ -323,7 +323,6 @@ final class KeyboardView: UIView {
                 }
             case .shift:
                 delegate?.kbFeedback(2)
-                f.outcome = Diag.special
                 shiftHeld = true
                 typedWhileShiftHeld = false
                 let now = t.timestamp
@@ -334,7 +333,6 @@ final class KeyboardView: UIView {
                 lastShiftTap = now
             case .layer(let l):
                 delegate?.kbFeedback(2)
-                f.outcome = Diag.special
                 layer_ = l
                 shift = .off
                 delegate?.kbLayerChanged()
@@ -354,26 +352,8 @@ final class KeyboardView: UIView {
                 }
             case .capsLock:
                 delegate?.kbFeedback(2)
-                f.outcome = Diag.special
                 shift = shift == .locked ? .off : .locked
-            case .tab, .dismiss:
-                delegate?.kbFeedback(2)
-                // mantener 1,5 s el tabulador o la tecla de ocultar (esta está también en el
-                // dividido) activa o quita el diagnóstico de toques
-                f.timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self, weak f] _ in
-                    guard let self = self, let f = f, f.mode == .tap else { return }
-                    f.mode = .consumed
-                    f.outcome = Diag.special
-                    self.diagnostico.toggle()
-                    self.delegate?.kbFeedback(2)
-                    if self.diagnostico {
-                        self.showReport(["Diagnóstico de toques activado", "Reconocedores de gestos sobre el teclado:"]
-                                        + (self.delegate?.kbDiagnosticReport() ?? []))
-                    } else {
-                        self.toast("Diagnóstico desactivado")
-                    }
-                }
-            case .enter, .globe, .splitToggle:
+            case .enter, .dismiss, .globe, .tab, .splitToggle:
                 delegate?.kbFeedback(2)
             }
         }
@@ -438,10 +418,7 @@ final class KeyboardView: UIView {
             for f in fingers where f.mode == .pinch { f.mode = .consumed }
             finishMorph()
         }
-        for f in fingers where touches.contains(f.touch) {
-            if f.outcome == nil { f.outcome = Diag.cancelled }
-            finish(f, commit: false)
-        }
+        for f in fingers where touches.contains(f.touch) { finish(f, commit: false) }
     }
 
     private func finger(_ t: UITouch) -> Finger? { fingers.first { $0.touch === t } }
@@ -460,9 +437,8 @@ final class KeyboardView: UIView {
             shiftHeld = false
             if typedWhileShiftHeld && shift == .on { shift = .off }
         }
-        if f.mode == .trackpad { endTrackpad(); if f.outcome == nil { f.outcome = Diag.gesture } }
+        if f.mode == .trackpad { endTrackpad() }
         if f.mode == .accents { popup?.removeFromSuperview(); popup = nil }
-        f.dot?.backgroundColor = f.outcome ?? Diag.lost
         f.mode = .consumed
         fingers.removeAll { $0 === f }
     }
@@ -477,14 +453,12 @@ final class KeyboardView: UIView {
                 if f.mode == .flick, let fl = k.def.flick { text = fl }
                 else if shift != .off && k.def.isLetter { text = s.uppercased() }
                 delegate?.kbInsert(text, at: f.start, key: k)
-                f.outcome = f.mode == .flick ? Diag.flick : Diag.typed
                 afterChar()
-            case .space: delegate?.kbSpace(); f.outcome = Diag.special
-            case .enter: delegate?.kbEnter(); f.outcome = Diag.special
-            case .dismiss: delegate?.kbDismiss(); f.outcome = Diag.special
-            case .tab: delegate?.kbInsert("\t", at: nil, key: nil); f.outcome = Diag.special
+            case .space: delegate?.kbSpace()
+            case .enter: delegate?.kbEnter()
+            case .dismiss: delegate?.kbDismiss()
+            case .tab: delegate?.kbInsert("\t", at: nil, key: nil)
             case .splitToggle:
-                f.outcome = Diag.special
                 // misma animación que con los dedos, pero sola
                 guard morph == nil else { break }
                 let target: CGFloat = split ? 0 : 1
@@ -498,7 +472,6 @@ final class KeyboardView: UIView {
                 var text = pop.options[i]
                 if shift != .off { text = text.uppercased() }
                 delegate?.kbInsert(text, at: nil, key: nil)
-                f.outcome = Diag.gesture
                 afterChar()
             }
         default: break
@@ -580,7 +553,6 @@ final class KeyboardView: UIView {
                 if let k = f.key { press(k, false); if f.mode == .flick { caps[k.index]?.setFlickPreview(false) } }
                 f.timer?.invalidate()
                 f.mode = .pinch
-                f.outcome = Diag.gesture
             }
             // el teclado arranca casi donde está (como antes con 14 pt) en vez de saltar
             startMorph(d0: d1 - (d1 > d0 ? 14 : -14))
@@ -593,7 +565,6 @@ final class KeyboardView: UIView {
             if let k = b.key { press(k, false) }
             b.timer?.invalidate()
             b.mode = .consumed
-            b.outcome = Diag.gesture
             if let k = a.key { press(k, false); caps[k.index]?.setFlickPreview(false) }
             a.timer?.invalidate()
             startTrackpad(a)
@@ -721,103 +692,6 @@ final class KeyboardView: UIView {
         finishAnim = nil
         setMorph(progress: a.to)
         a.done()
-    }
-
-    // MARK: diagnóstico de toques
-    //
-    // Se activa o desactiva manteniendo pulsado 1,5 s el tabulador o la tecla de ocultar el
-    // teclado (la única de las dos que hay en el dividido). Cada toque deja un punto
-    // durante unos segundos, con un color según lo que pasó con él:
-    //   verde: escribió su carácter      amarillo: escribió el carácter de deslizar (número...)
-    //   azul: tecla especial             morado: gesto (dos dedos, trackpad, acentos)
-    //   rojo: llegó al teclado pero no escribió nada
-    //   negro: iPadOS canceló el toque   gris: se lo quedó la barra de sugerencias
-    //   sin punto: el toque no llegó al teclado
-
-    enum Diag {
-        static let typed = UIColor.systemGreen
-        static let flick = UIColor.systemYellow
-        static let special = UIColor.systemBlue
-        static let gesture = UIColor.systemPurple
-        static let lost = UIColor.systemRed
-        static let cancelled = UIColor.black
-        static let bar = UIColor.systemGray
-    }
-
-    var diagnostico = UserDefaults.standard.bool(forKey: "diagnostico") {
-        didSet { UserDefaults.standard.set(diagnostico, forKey: "diagnostico") }
-    }
-
-    private func diagDot(at p: CGPoint, color: UIColor = .white) -> UIView? {
-        guard diagnostico else { return nil }
-        let v = UIView(frame: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
-        v.backgroundColor = color
-        v.layer.cornerRadius = 7
-        v.layer.borderWidth = 1.5
-        v.layer.borderColor = UIColor.white.cgColor
-        v.isUserInteractionEnabled = false
-        addSubview(v)
-        UIView.animate(withDuration: 0.8, delay: 3, options: [.allowUserInteraction]) {
-            v.alpha = 0
-        } completion: { _ in
-            v.removeFromSuperview()
-        }
-        return v
-    }
-
-    /// Toque que ha recibido la barra de sugerencias (punto en coordenadas del teclado).
-    func diagBarTouch(at p: CGPoint) { _ = diagDot(at: p, color: Diag.bar) }
-
-    /// Cuadro de texto de varias líneas que se queda 10 s (para hacerle una captura).
-    private func showReport(_ lines: [String]) {
-        let l = UILabel()
-        l.numberOfLines = 0
-        l.text = lines.joined(separator: "\n")
-        l.font = .systemFont(ofSize: 12, weight: .medium)
-        l.textColor = .white
-        l.backgroundColor = UIColor.black.withAlphaComponent(0.85)
-        l.layer.cornerRadius = 10
-        l.clipsToBounds = true
-        l.isUserInteractionEnabled = false
-        let w = min(bounds.width - 24, 760)
-        let size = l.sizeThatFits(CGSize(width: w - 20, height: .greatestFiniteMagnitude))
-        l.frame = CGRect(x: (bounds.width - w) / 2, y: 6, width: w, height: min(size.height + 16, bounds.height - 12))
-        l.textAlignment = .left
-        // margen interior: el texto va en una etiqueta dentro de un fondo
-        let bg = UIView(frame: l.frame)
-        bg.backgroundColor = l.backgroundColor
-        bg.layer.cornerRadius = 10
-        bg.isUserInteractionEnabled = false
-        l.backgroundColor = .clear
-        l.frame = bg.bounds.insetBy(dx: 10, dy: 8)
-        bg.addSubview(l)
-        addSubview(bg)
-        UIView.animate(withDuration: 0.5, delay: 10, options: []) {
-            bg.alpha = 0
-        } completion: { _ in
-            bg.removeFromSuperview()
-        }
-    }
-
-    private func toast(_ text: String) {
-        let l = UILabel()
-        l.text = text
-        l.font = .systemFont(ofSize: 15, weight: .semibold)
-        l.textColor = .white
-        l.textAlignment = .center
-        l.backgroundColor = UIColor.black.withAlphaComponent(0.75)
-        l.layer.cornerRadius = 10
-        l.clipsToBounds = true
-        l.isUserInteractionEnabled = false
-        l.sizeToFit()
-        let w = l.frame.width + 28
-        l.frame = CGRect(x: (bounds.width - w) / 2, y: 6, width: w, height: 32)
-        addSubview(l)
-        UIView.animate(withDuration: 0.4, delay: 1.6, options: []) {
-            l.alpha = 0
-        } completion: { _ in
-            l.removeFromSuperview()
-        }
     }
 
     // MARK: ayuda para la autocorrección

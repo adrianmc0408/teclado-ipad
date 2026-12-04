@@ -50,16 +50,16 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Zonas dinámicas**: la zona táctil de cada letra crece o encoge según su probabilidad, con un núcleo visible que siempre gana. También aprende el desvío de tu dedo en cada tecla.
 - **Claro/oscuro**: colores dinámicos heredados del teclado del sistema, así que cambian en directo y siguen el modo de la app.
 - **Pulsaciones perdidas en el borde de las teclas** (4 dic 2026): con el diagnóstico se vio que esos
-  toques ni llegaban al teclado. Causa probable: **iOS no entrega los toques en zonas totalmente
-  transparentes de un teclado de terceros**, y los huecos entre teclas eran `.clear`. Ahora el fondo del
-  teclado y de la barra es blanco al 1 % (`KeyboardView.touchableClear`). **Nunca usar `.clear` de fondo.**
-  Además: sin `delaysTouchesBegan` en los reconocedores de gestos sobre el teclado, gestos de dos dedos con
-  más recorrido (pellizco 30 pt, trackpad 26 pt), zona táctil 16 pt por encima de la fila de arriba y
-  sugerencias recalculadas una vez por vuelta del bucle.
-- **Diagnóstico de toques**: mantener 1,5 s el tabulador o la tecla de ocultar. Cada toque deja un punto de
-  color (verde escrito, amarillo número de deslizar, azul especial, morado gesto, rojo perdido por nuestra
-  lógica, negro cancelado por iPadOS, gris barra; sin punto = no llegó al teclado) y sale la lista de
-  reconocedores de gestos.
+  toques ni llegaban al teclado. Causa (confirmada en el iPad): **iOS no entrega los toques en zonas
+  totalmente transparentes de un teclado de terceros**, y los huecos entre teclas eran `.clear`. Ahora el
+  fondo del teclado y de la barra es casi invisible (`KeyboardView.touchableClear`: 0,5 %, negro en oscuro y
+  blanco en claro; blanco al 1 % se notaba). **Nunca usar `.clear` de fondo**, ni bajar de 0,4 % (en 8 bits
+  se queda en cero). Además: sin `delaysTouchesBegan` en los reconocedores de gestos sobre el teclado,
+  gestos de dos dedos con más recorrido (pellizco 30 pt, trackpad 26 pt), zona táctil 16 pt por encima de
+  la fila de arriba y sugerencias recalculadas una vez por vuelta del bucle.
+- Para encontrarlo se usó un **diagnóstico de toques** temporal (un punto de color por toque según lo que
+  pasaba con él; sin punto = no llegó al teclado). Se quitó después; está en el historial de git
+  (commit «Toques en el borde de las teclas…» y anteriores) por si hace falta otra vez.
 - **Dividir/juntar**: durante el gesto el alto es el del modo mayor y solo cambia al empezar y al acabar
   (cambiarlo en cada fotograma hace que iPadOS redimensione todo y la animación va a trompicones).
   `updateHeight()` no actúa mientras `kb.isMorphing`.
