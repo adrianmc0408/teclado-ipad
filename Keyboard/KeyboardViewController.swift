@@ -311,7 +311,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbModeChanged(split: Bool) {
         defaults.set(split, forKey: "dividido")
-        updateHeight()
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut]) {
+            self.updateHeight()
+            self.view.layoutIfNeeded()
+        }
     }
 
     func kbLayerChanged() {

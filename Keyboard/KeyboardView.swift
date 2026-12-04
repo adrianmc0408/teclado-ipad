@@ -39,7 +39,7 @@ final class KeyboardView: UIView {
 
     // MARK: estado de los dedos
 
-    private enum Mode { case tap, flick, accents, trackpad, deleting, consumed }
+    private enum Mode { case tap, flick, accents, trackpad, deleting, consumed, pinch }
     private final class Finger {
         let touch: UITouch
         let start: CGPoint
@@ -78,62 +78,57 @@ final class KeyboardView: UIView {
         rebuild()
     }
 
-    func rebuild() {
+    /// Calcula dónde va cada tecla en el modo completo o en el dividido.
+    private func computeLayout(split sp: Bool) -> (keys: [PlacedKey], unit: CGFloat, rowH: CGFloat) {
         let b = bounds
-        guard b.width > 10, b.height > 10 else { return }
-        compact = b.width < 1000   // vertical
-        let m = KeyboardView.metrics(width: b.width, split: split)
+        let m = KeyboardView.metrics(width: b.width, split: sp)
         let gap = m.gap
         let vgap = m.vgap
-        let rows = 4
-        rowH = max(30, (b.height - m.top - m.bottom - vgap * CGFloat(rows - 1)) / CGFloat(rows))
+        let rh = max(30, (b.height - m.top - m.bottom - vgap * 3) / 4)
+        let unit = m.unit
         var placed: [PlacedKey] = []
 
-        func placeRow(_ row: [KeyDef], x0: CGFloat, width: CGFloat, y: CGFloat, u: CGFloat) -> [PlacedKey] {
-            let fixed = row.reduce(CGFloat(0)) { $0 + ($1.flex > 0 ? 0 : $1.units * u) }
+        func placeRow(_ row: [KeyDef], x0: CGFloat, width: CGFloat, y: CGFloat) -> [PlacedKey] {
+            let fixed = row.reduce(CGFloat(0)) { $0 + ($1.flex > 0 ? 0 : $1.units * unit) }
             let flexSum = row.reduce(CGFloat(0)) { $0 + $1.flex }
             let gaps = CGFloat(row.filter { !$0.spacer }.count - 1) * gap
             let free = max(0, width - fixed - gaps)
             var x = x0
             var out: [PlacedKey] = []
             for def in row {
-                let w = def.flex > 0 ? free * def.flex / max(flexSum, 0.001) : def.units * u
+                let w = def.flex > 0 ? free * def.flex / max(flexSum, 0.001) : def.units * unit
                 if def.spacer { x += w; continue }
-                out.append(PlacedKey(def: def, frame: CGRect(x: x, y: y, width: w, height: rowH)))
+                out.append(PlacedKey(def: def, frame: CGRect(x: x, y: y, width: w, height: rh)))
                 x += w + gap
             }
             return out
         }
 
-        if !split {
+        if !sp {
             let rowsDef = Layouts.full(layer_)
-            let margin = m.margin
-            let width = b.width - 2 * margin
-            unit = m.unit
+            let width = b.width - 2 * m.margin
             for (r, row) in rowsDef.enumerated() {
-                let y = m.top + CGFloat(r) * (rowH + vgap)
-                placed += placeRow(row, x0: margin, width: width, y: y, u: unit)
+                let y = m.top + CGFloat(r) * (rh + vgap)
+                placed += placeRow(row, x0: m.margin, width: width, y: y)
             }
         } else {
             let s = Layouts.split(layer_)
-            unit = m.unit
-            let margin = m.margin
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
             for r in 0..<4 {
-                let y = m.top + CGFloat(r) * (rowH + vgap)
-                let lrow = placeRow(s.left[r], x0: margin, width: leftW, y: y, u: unit)
-                let rrow = placeRow(s.right[r], x0: b.width - margin - rightW, width: rightW, y: y, u: unit)
+                let y = m.top + CGFloat(r) * (rh + vgap)
+                let lrow = placeRow(s.left[r], x0: m.margin, width: leftW, y: y)
+                let rrow = placeRow(s.right[r], x0: b.width - m.margin - rightW, width: rightW, y: y)
                 placed += lrow + rrow
                 if r < 3 {
                     // fantasmas a cada lado del hueco central
                     if let g = s.ghostsLeft[r], let last = lrow.last {
-                        var k = PlacedKey(def: .c(g), frame: CGRect(x: last.frame.maxX + gap, y: y, width: unit, height: rowH))
+                        var k = PlacedKey(def: .c(g), frame: CGRect(x: last.frame.maxX + gap, y: y, width: unit, height: rh))
                         k.ghost = true
                         placed.append(k)
                     }
                     if let g = s.ghostsRight[r], let first = rrow.first {
-                        var k = PlacedKey(def: .c(g), frame: CGRect(x: first.frame.minX - gap - unit, y: y, width: unit, height: rowH))
+                        var k = PlacedKey(def: .c(g), frame: CGRect(x: first.frame.minX - gap - unit, y: y, width: unit, height: rh))
                         k.ghost = true
                         placed.append(k)
                     }
@@ -141,7 +136,16 @@ final class KeyboardView: UIView {
             }
         }
         for i in placed.indices { placed[i].index = i }
-        keys = placed
+        return (placed, unit, rh)
+    }
+
+    func rebuild() {
+        guard bounds.width > 10, bounds.height > 10, morph == nil else { return }
+        compact = bounds.width < 1000
+        let l = computeLayout(split: split)
+        keys = l.keys
+        unit = l.unit
+        rowH = l.rowH
         for (_, c) in caps { c.removeFromSuperview() }
         caps = [:]
         for k in keys where !k.ghost {
@@ -153,42 +157,9 @@ final class KeyboardView: UIView {
     }
 
     func refreshLabels() {
-        let upper = shift != .off
         for k in keys where !k.ghost {
             guard let cap = caps[k.index] else { continue }
-            var text = k.def.label
-            var symbol: String?
-            var blue = false
-            var letterLike = false
-            switch k.def.kind {
-            case .char(let s):
-                letterLike = true
-                text = upper && k.def.isLetter ? s.uppercased() : s
-            case .shift:
-                symbol = shift == .off ? "shift" : "shift.fill"
-            case .capsLock:
-                symbol = shift == .locked ? "capslock.fill" : "capslock"
-            case .delete: symbol = "delete.left"
-            case .tab: symbol = "arrow.right.to.line"
-            case .globe: symbol = "globe"
-            case .dismiss: symbol = "keyboard.chevron.compact.down"
-            case .splitToggle: symbol = split ? "rectangle" : "rectangle.split.2x1"
-            case .enter:
-                if enterLabel.isEmpty { symbol = "return.left" } else { text = enterLabel }
-                blue = enterBlue
-            case .space:
-                text = ""
-            case .layer: break
-            }
-            let align: LabelAlign
-            if letterLike || k.def.kind == .space {
-                align = .center
-            } else {
-                align = k.frame.midX < bounds.midX ? .bottomLeft : .bottomRight
-            }
-            let flick = flicksEnabled ? k.def.flick : nil
-            cap.configure(text: text, flick: flick, symbol: symbol, align: align,
-                          isLetterLike: letterLike, blue: blue, theme: theme)
+            configure(cap, for: k, splitMode: split)
             cap.setLabelsHidden(trackpadOn)
             if case .globe = k.def.kind {
                 globeButton.frame = k.frame
@@ -196,6 +167,43 @@ final class KeyboardView: UIView {
                 globeButton.isHidden = !showsGlobe
             }
         }
+    }
+
+    private func configure(_ cap: KeyCapView, for k: PlacedKey, splitMode: Bool) {
+        let upper = shift != .off
+        var text = k.def.label
+        var symbol: String?
+        var blue = false
+        var letterLike = false
+        switch k.def.kind {
+        case .char(let s):
+            letterLike = true
+            text = upper && k.def.isLetter ? s.uppercased() : s
+        case .shift:
+            symbol = shift == .off ? "shift" : "shift.fill"
+        case .capsLock:
+            symbol = shift == .locked ? "capslock.fill" : "capslock"
+        case .delete: symbol = "delete.left"
+        case .tab: symbol = "arrow.right.to.line"
+        case .globe: symbol = "globe"
+        case .dismiss: symbol = "keyboard.chevron.compact.down"
+        case .splitToggle: symbol = splitMode ? "rectangle" : "rectangle.split.2x1"
+        case .enter:
+            if enterLabel.isEmpty { symbol = "return.left" } else { text = enterLabel }
+            blue = enterBlue
+        case .space:
+            text = ""
+        case .layer: break
+        }
+        let align: LabelAlign
+        if letterLike || k.def.kind == .space {
+            align = .center
+        } else {
+            align = k.frame.midX < bounds.midX ? .bottomLeft : .bottomRight
+        }
+        let flick = flicksEnabled ? k.def.flick : nil
+        cap.configure(text: text, flick: flick, symbol: symbol, align: align,
+                      isLetterLike: letterLike, blue: blue, theme: theme)
     }
 
     // MARK: qué tecla se ha pulsado
@@ -346,6 +354,10 @@ final class KeyboardView: UIView {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         let ended = fingers.filter { touches.contains($0.touch) }.sorted { $0.startTime < $1.startTime }
+        if ended.contains(where: { $0.mode == .pinch }) {
+            for f in fingers where f.mode == .pinch { f.mode = .consumed }
+            finishMorph()
+        }
         for f in ended {
             // los dedos que empezaron antes se escriben primero (orden real de pulsación)
             for other in fingers where other !== f && other.startTime < f.startTime && isPendingChar(other) {
@@ -357,6 +369,10 @@ final class KeyboardView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if fingers.contains(where: { touches.contains($0.touch) && $0.mode == .pinch }) {
+            for f in fingers where f.mode == .pinch { f.mode = .consumed }
+            finishMorph()
+        }
         for f in fingers where touches.contains(f.touch) { finish(f, commit: false) }
     }
 
@@ -398,8 +414,11 @@ final class KeyboardView: UIView {
             case .dismiss: delegate?.kbDismiss()
             case .tab: delegate?.kbInsert("\t", at: nil, key: nil)
             case .splitToggle:
-                split.toggle()
-                delegate?.kbModeChanged(split: split)
+                // misma animación que con los dedos, pero sola
+                guard morph == nil else { break }
+                let target: CGFloat = split ? 0 : 1
+                startMorph(d0: 0)
+                finishMorph(to: target)
             default: break
             }
         case .accents:
@@ -459,24 +478,31 @@ final class KeyboardView: UIView {
     // MARK: gestos de dos dedos (dividir / juntar / trackpad)
 
     private func checkTwoFingerGesture() {
+        // pellizco en curso: el teclado sigue a los dedos
+        let pinching = fingers.filter { $0.mode == .pinch }
+        if pinching.count == 2, let mo = morph {
+            let d = abs(pinching[0].last.x - pinching[1].last.x)
+            let range = max(bounds.width * 0.32, 160)
+            let p = (mo.startSplit ? 1 : 0) + (d - mo.d0) / range
+            setMorph(progress: max(0, min(1, p)))
+            return
+        }
         let active = fingers.filter { $0.mode == .tap || $0.mode == .flick }
-        guard active.count == 2, !trackpadOn else { return }
+        guard active.count == 2, !trackpadOn, morph == nil else { return }
         let a = active[0], b = active[1]
         guard abs(a.startTime - b.startTime) < 0.25 else { return }
         let d0 = abs(a.start.x - b.start.x)
         let d1 = abs(a.last.x - b.last.x)
-        if abs(d1 - d0) > 70 {
-            let wantSplit = d1 > d0
+        // los dedos se mueven en sentidos opuestos en horizontal: es un pellizco
+        let dxa = a.last.x - a.start.x, dxb = b.last.x - b.start.x
+        if abs(d1 - d0) > 14, dxa * dxb < 0 {
             for f in active {
                 if let k = f.key { press(k, false); if f.mode == .flick { caps[k.index]?.setFlickPreview(false) } }
                 f.timer?.invalidate()
-                f.mode = .consumed
+                f.mode = .pinch
             }
-            if wantSplit != split {
-                split = wantSplit
-                delegate?.kbModeChanged(split: wantSplit)
-                delegate?.kbFeedback(2)
-            }
+            startMorph(d0: d0)
+            checkTwoFingerGesture()
             return
         }
         let ma = CGPoint(x: a.last.x - a.start.x, y: a.last.y - a.start.y)
@@ -488,6 +514,96 @@ final class KeyboardView: UIView {
             if let k = a.key { press(k, false); caps[k.index]?.setFlickPreview(false) }
             a.timer?.invalidate()
             startTrackpad(a)
+        }
+    }
+
+    // MARK: animación de dividir / juntar
+
+    private final class Morph {
+        var items: [(view: KeyCapView, from: CGRect, to: CGRect, a0: CGFloat, a1: CGFloat)] = []
+        var startSplit = false
+        var d0: CGFloat = 0
+        var progress: CGFloat = 0
+    }
+    private var morph: Morph?
+
+    /// Identidad de una tecla para emparejarla entre el teclado completo y el dividido.
+    private func morphIds(_ k: PlacedKey, splitMode: Bool) -> [String] {
+        let side = k.frame.midX < bounds.midX ? "L" : "R"
+        switch k.def.kind {
+        case .char(let s): return ["c:" + s]
+        case .space: return splitMode ? ["space" + side] : ["spaceL", "spaceR"]
+        case .shift: return ["shift" + side]
+        case .layer: return ["layer" + side + k.def.label]
+        case .globe: return ["globe"]
+        case .dismiss: return ["dismiss"]
+        case .delete: return ["delete"]
+        case .enter: return ["enter"]
+        case .tab: return ["tab"]
+        case .capsLock: return ["caps"]
+        case .splitToggle: return ["splitToggle"]
+        }
+    }
+
+    private func startMorph(d0: CGFloat) {
+        let mo = Morph()
+        mo.startSplit = split
+        mo.d0 = d0
+        mo.progress = split ? 1 : 0
+        let full = computeLayout(split: false).keys.filter { !$0.ghost }
+        let spl = computeLayout(split: true).keys.filter { !$0.ghost }
+        var fromMap: [String: PlacedKey] = [:]
+        var toMap: [String: PlacedKey] = [:]
+        var order: [String] = []
+        for k in full { for id in morphIds(k, splitMode: false) { fromMap[id] = k; if !order.contains(id) { order.append(id) } } }
+        for k in spl { for id in morphIds(k, splitMode: true) { toMap[id] = k; if !order.contains(id) { order.append(id) } } }
+        for id in order {
+            let f = fromMap[id], t = toMap[id]
+            guard let ref = t ?? f else { continue }
+            let v = KeyCapView(frame: (split ? (t ?? f)! : (f ?? t)!).frame)
+            configure(v, for: ref, splitMode: t != nil)
+            insertSubview(v, belowSubview: globeButton)
+            mo.items.append((v, (f ?? t)!.frame, (t ?? f)!.frame, f == nil ? 0 : 1, t == nil ? 0 : 1))
+        }
+        for (_, c) in caps { c.isHidden = true }
+        globeButton.isHidden = true
+        morph = mo
+        setMorph(progress: mo.progress)
+    }
+
+    private func setMorph(progress p: CGFloat) {
+        guard let mo = morph else { return }
+        mo.progress = p
+        for it in mo.items {
+            let r = CGRect(x: it.from.minX + (it.to.minX - it.from.minX) * p,
+                           y: it.from.minY + (it.to.minY - it.from.minY) * p,
+                           width: it.from.width + (it.to.width - it.from.width) * p,
+                           height: it.from.height + (it.to.height - it.from.height) * p)
+            it.view.frame = r
+            // las teclas que solo existen en un modo aparecen o desaparecen a mitad de camino
+            let a = it.a0 + (it.a1 - it.a0) * min(1, max(0, (p - 0.2) / 0.6))
+            it.view.alpha = a
+        }
+    }
+
+    private func finishMorph(to forced: CGFloat? = nil) {
+        guard let mo = morph else { return }
+        let target: CGFloat = forced ?? (mo.progress > 0.5 ? 1 : 0)
+        let wantSplit = target == 1
+        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.setMorph(progress: target)
+        } completion: { _ in
+            for it in mo.items { it.view.removeFromSuperview() }
+            self.morph = nil
+            let changed = wantSplit != self.split
+            if changed {
+                self.split = wantSplit      // didSet reconstruye
+                self.delegate?.kbModeChanged(split: wantSplit)
+            } else {
+                self.rebuild()
+            }
+            self.delegate?.kbFeedback(2)
         }
     }
 
