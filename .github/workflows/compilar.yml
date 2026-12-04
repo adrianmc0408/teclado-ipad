@@ -4,13 +4,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: "Mac de GitHub donde compilar (si los de Apple Silicon están en cola o fallan por falta de capacidad, usa el de Intel)"
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: write
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    # un push usa macos-latest (Apple Silicon); a mano se puede elegir el de Intel
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
