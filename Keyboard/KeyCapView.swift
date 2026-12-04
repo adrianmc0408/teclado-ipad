@@ -50,11 +50,13 @@ final class KeyCapView: UIView {
         isSpecial = special
         isBlue = blue
         let isLetterKey = def.isLetter
-        let size: CGFloat = special ? (compact ? 15 : 17) : (isLetterKey ? (compact ? 22 : 25) : (compact ? 20 : 22))
+        let hasFlick = flick != nil
+        let letterSize: CGFloat = hasFlick ? (compact ? 21 : 23) : (compact ? 22 : 25)
+        let size: CGFloat = special ? (compact ? 15 : 17) : (isLetterKey ? letterSize : (compact ? 20 : 22))
         main.font = special ? .systemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size, weight: .light)
         main.text = symbol == nil ? display : nil
         secondary.text = flick
-        secondary.font = .systemFont(ofSize: compact ? 12 : 14, weight: .regular)
+        secondary.font = .systemFont(ofSize: compact ? 11.5 : 13.5, weight: .regular)
         secondary.isHidden = flick == nil
         if let s = symbol {
             let cfg = UIImage.SymbolConfiguration(pointSize: compact ? 18 : 21, weight: .regular)
@@ -114,8 +116,9 @@ final class KeyCapView: UIView {
         let b = bounds
         icon.frame = b
         if !secondary.isHidden && secondary.transform.isIdentity {
-            secondary.frame = CGRect(x: 0, y: b.height * 0.08, width: b.width, height: b.height * 0.3)
-            main.frame = CGRect(x: 2, y: b.height * 0.34, width: b.width - 4, height: b.height * 0.56)
+            // símbolo gris arriba y letra abajo, con aire para tildes como la de la Ñ
+            secondary.frame = CGRect(x: 0, y: b.height * 0.03, width: b.width, height: b.height * 0.27)
+            main.frame = CGRect(x: 2, y: b.height * 0.40, width: b.width - 4, height: b.height * 0.52)
         } else if !secondary.isHidden {
             secondary.bounds = CGRect(x: 0, y: 0, width: b.width / 1.7, height: b.height * 0.3)
             secondary.center = CGPoint(x: b.midX, y: b.midY)
