@@ -9,11 +9,12 @@ import Foundation
 /// con el texto `exportPrompt` o `importPrompt` hace que la barra del teclado ofrezca copiar
 /// o restaurar; la app guarda en Archivos o pone la copia en el portapapeles.
 enum Backup {
-    enum Action { case export, restore }
+    enum Action { case export, restore, diagnose }
 
     /// Lo mismo está escrito en App/TecladoApp.swift (son programas distintos).
     static let exportPrompt = "⌨︎ Copia del teclado"
     static let importPrompt = "⌨︎ Restaurar copia"
+    static let diagnosePrompt = "⌨︎ Diagnóstico"
     static let marker = "tecladoDividido.copia"
     static let restoredKey = "copiaRestaurada"
 
@@ -27,6 +28,7 @@ enum Backup {
         let t = before.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasSuffix(exportPrompt) { return .export }
         if t.hasSuffix(importPrompt) { return .restore }
+        if t.hasSuffix(diagnosePrompt) { return .diagnose }
         return nil
     }
 

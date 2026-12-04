@@ -65,4 +65,22 @@ enum Store {
         let c = candidates
         return "✗ Sin datos compartidos (probados: \(c.joined(separator: ", ")))"
     }
+
+    /// Con más detalle: si hay perfil de instalación y qué grupos trae.
+    static var details: String {
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil
+        let alt = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        var out = diagnosis
+        out += " · perfil: " + (profile ? "sí" : "no")
+        out += " · grupos del perfil: " + (profileGroups().isEmpty ? "ninguno" : profileGroups().joined(separator: ", "))
+        if !alt.isEmpty { out += " · ALTAppGroups: " + alt.joined(separator: ", ") }
+        if groupID != nil {
+            // prueba de escritura: lo escrito se lee de vuelta
+            let k = "pruebaEscritura"
+            let v = Date().timeIntervalSince1970
+            defaults.set(v, forKey: k)
+            out += defaults.double(forKey: k) == v ? " · escritura: bien" : " · escritura: falla"
+        }
+        return out
+    }
 }
