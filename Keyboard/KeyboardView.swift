@@ -15,6 +15,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbLayerChanged()
     func kbLetterProbabilities() -> [String: Float]
     func kbFeedback(_ kind: Int)    // 0 letra, 1 borrar, 2 modificador
+    func kbDiagnosticReport() -> [String]
 }
 
 /// El teclado: coloca las teclas, las dibuja y decide qué tecla ha pulsado cada dedo.
@@ -357,7 +358,12 @@ final class KeyboardView: UIView {
                     f.outcome = Diag.special
                     self.diagnostico.toggle()
                     self.delegate?.kbFeedback(2)
-                    self.toast(self.diagnostico ? "Diagnóstico de toques activado" : "Diagnóstico desactivado")
+                    if self.diagnostico {
+                        self.showReport(["Diagnóstico de toques activado", "Reconocedores de gestos sobre el teclado:"]
+                                        + (self.delegate?.kbDiagnosticReport() ?? []))
+                    } else {
+                        self.toast("Diagnóstico desactivado")
+                    }
                 }
             case .enter, .globe, .splitToggle:
                 delegate?.kbFeedback(2)
@@ -749,6 +755,37 @@ final class KeyboardView: UIView {
 
     /// Toque que ha recibido la barra de sugerencias (punto en coordenadas del teclado).
     func diagBarTouch(at p: CGPoint) { _ = diagDot(at: p, color: Diag.bar) }
+
+    /// Cuadro de texto de varias líneas que se queda 10 s (para hacerle una captura).
+    private func showReport(_ lines: [String]) {
+        let l = UILabel()
+        l.numberOfLines = 0
+        l.text = lines.joined(separator: "\n")
+        l.font = .systemFont(ofSize: 12, weight: .medium)
+        l.textColor = .white
+        l.backgroundColor = UIColor.black.withAlphaComponent(0.85)
+        l.layer.cornerRadius = 10
+        l.clipsToBounds = true
+        l.isUserInteractionEnabled = false
+        let w = min(bounds.width - 24, 760)
+        let size = l.sizeThatFits(CGSize(width: w - 20, height: .greatestFiniteMagnitude))
+        l.frame = CGRect(x: (bounds.width - w) / 2, y: 6, width: w, height: min(size.height + 16, bounds.height - 12))
+        l.textAlignment = .left
+        // margen interior: el texto va en una etiqueta dentro de un fondo
+        let bg = UIView(frame: l.frame)
+        bg.backgroundColor = l.backgroundColor
+        bg.layer.cornerRadius = 10
+        bg.isUserInteractionEnabled = false
+        l.backgroundColor = .clear
+        l.frame = bg.bounds.insetBy(dx: 10, dy: 8)
+        bg.addSubview(l)
+        addSubview(bg)
+        UIView.animate(withDuration: 0.5, delay: 10, options: []) {
+            bg.alpha = 0
+        } completion: { _ in
+            bg.removeFromSuperview()
+        }
+    }
 
     private func toast(_ text: String) {
         let l = UILabel()

@@ -72,11 +72,43 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // iPadOS retrasa los toques cerca del borde de la pantalla por si son un gesto del
-        // sistema (barra de inicio, Dock). En un teclado eso hace que, al escribir rápido,
-        // las pulsaciones de la fila de abajo lleguen tarde o se pierdan. El teclado de
-        // Apple no tiene ese retraso; aquí se quita a los reconocedores de la ventana.
-        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        relaxGestureRecognizers()
+    }
+
+    /// iPadOS pone reconocedores de gestos por encima del teclado (en la ventana y en las
+    /// vistas que lo contienen). Los que tienen delaysTouchesBegan se quedan el toque hasta
+    /// decidir si es un gesto suyo, y si deciden que sí, el teclado nunca lo recibe: son
+    /// pulsaciones que se pierden sin dejar rastro. El teclado de Apple no pasa por ellos.
+    /// Aquí se quita ese retraso a todos y se devuelve la lista para el diagnóstico.
+    /// Estado original de cada reconocedor la primera vez que se vio (para el diagnóstico).
+    private var recognizerInfo: [ObjectIdentifier: String] = [:]
+    private var recognizerOrder: [ObjectIdentifier] = []
+
+    @discardableResult
+    private func relaxGestureRecognizers() -> [String] {
+        func scan(_ grs: [UIGestureRecognizer]?, _ owner: String) {
+            for g in grs ?? [] {
+                let id = ObjectIdentifier(g)
+                if recognizerInfo[id] == nil {
+                    recognizerInfo[id] = "\(owner) › \(type(of: g))  retrasaba: \(g.delaysTouchesBegan ? "SÍ" : "no")"
+                        + "  cancela: \(g.cancelsTouchesInView ? "sí" : "no")  activo: \(g.isEnabled ? "sí" : "no")"
+                    recognizerOrder.append(id)
+                }
+                g.delaysTouchesBegan = false
+            }
+        }
+        var v: UIView? = view
+        while let cur = v {
+            scan(cur.gestureRecognizers, String(describing: type(of: cur)))
+            v = cur.superview
+        }
+        scan(view.window?.gestureRecognizers, "ventana")
+        let lines = recognizerOrder.compactMap { recognizerInfo[$0] }
+        return lines.isEmpty ? ["Ningún reconocedor de gestos por encima del teclado"] : lines
+    }
+
+    func kbDiagnosticReport() -> [String] {
+        Array(relaxGestureRecognizers().prefix(12))
     }
 
     override func viewWillDisappear(_ animated: Bool) {
