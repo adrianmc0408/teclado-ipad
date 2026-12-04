@@ -91,7 +91,10 @@ final class KeyboardView: UIView {
         let m = KeyboardView.metrics(width: b.width, split: sp)
         let gap = m.gap
         let vgap = m.vgap
-        let rh = max(30, (b.height - m.top - m.bottom - vgap * 3) / 4)
+        // alto de fila fijo de cada modo y filas pegadas abajo: así, mientras el teclado
+        // crece o encoge al cambiar de modo, las teclas no se estiran ni saltan
+        let rh = m.rowH
+        func rowY(_ r: Int) -> CGFloat { b.height - m.bottom - CGFloat(4 - r) * rh - CGFloat(3 - r) * vgap }
         let unit = m.unit
         var placed: [PlacedKey] = []
 
@@ -115,7 +118,7 @@ final class KeyboardView: UIView {
             let rowsDef = Layouts.full(layer_)
             let width = b.width - 2 * m.margin
             for (r, row) in rowsDef.enumerated() {
-                let y = m.top + CGFloat(r) * (rh + vgap)
+                let y = rowY(r)
                 placed += placeRow(row, x0: m.margin, width: width, y: y)
             }
         } else {
@@ -123,7 +126,7 @@ final class KeyboardView: UIView {
             let leftW = 5.35 * unit + 4 * gap
             let rightW = 6.4 * unit + 5 * gap
             for r in 0..<4 {
-                let y = m.top + CGFloat(r) * (rh + vgap)
+                let y = rowY(r)
                 let lrow = placeRow(s.left[r], x0: m.margin, width: leftW, y: y)
                 let rrow = placeRow(s.right[r], x0: b.width - m.margin - rightW, width: rightW, y: y)
                 placed += lrow + rrow
