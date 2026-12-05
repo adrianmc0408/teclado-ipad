@@ -11,8 +11,11 @@ struct Theme {
     }
 
     // en iPadOS 26 todas las teclas tienen el mismo color, también las especiales
-    var keyBg: UIColor { Theme.dyn(.white, UIColor(white: 67 / 255, alpha: 1)) }
-    var keyBgPressed: UIColor { Theme.dyn(UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1), UIColor(white: 105 / 255, alpha: 1)) }
+    // En oscuro las teclas son blanco translúcido sobre el fondo del sistema, como las de
+    // Apple: sobre fondo neutro (33) dan el mismo gris (~69), y donde la app de detrás
+    // tiñe el fondo, la tecla coge el tinte (medido en capturas: alfa ≈ 0,165).
+    var keyBg: UIColor { Theme.dyn(.white, UIColor(white: 1, alpha: 0.165)) }
+    var keyBgPressed: UIColor { Theme.dyn(UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1), UIColor(white: 1, alpha: 0.33)) }
     var specialBg: UIColor { keyBg }
     var specialBgPressed: UIColor { keyBgPressed }
     var text: UIColor { Theme.dyn(UIColor(white: 5 / 255, alpha: 1), UIColor(white: 250 / 255, alpha: 1)) }
