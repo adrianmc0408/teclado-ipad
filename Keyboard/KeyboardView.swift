@@ -627,6 +627,9 @@ final class KeyboardView: UIView {
     static let momentumMinStart: CGFloat = 450
     static let momentumDecay: CGFloat = 0.996
     private var momentumLink: CADisplayLink?
+    /// Lo que se anima fotograma a fotograma (inercia del trackpad, final del pellizco) pide los
+    /// 120 Hz de las pantallas ProMotion; sin pedirlo, el sistema puede dejarlo en 60.
+    static let fullRate = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     private var momentumV: CGFloat = 0
     private var momentumAccum: CGFloat = 0
     private var momentumLast: CFTimeInterval = 0
@@ -637,6 +640,7 @@ final class KeyboardView: UIView {
         momentumAccum = 0
         momentumLast = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(stepMomentum))
+        link.preferredFrameRateRange = KeyboardView.fullRate
         link.add(to: .main, forMode: .common)
         momentumLink = link
     }
@@ -858,6 +862,7 @@ final class KeyboardView: UIView {
             self.delegate?.kbFeedback(2)
         })
         let link = CADisplayLink(target: self, selector: #selector(stepFinish))
+        link.preferredFrameRateRange = KeyboardView.fullRate
         link.add(to: .main, forMode: .common)
         finishLink = link
     }
