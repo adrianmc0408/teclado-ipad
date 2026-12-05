@@ -100,6 +100,18 @@ final class KeyCapView: UIView {
         setNeedsLayout()
     }
 
+    /// Sin fondo propio: durante la animación de dividir/juntar el fondo lo pone KeyboardView en
+    /// una capa común (ver `startMorph`) para que dos teclas translúcidas solapadas no se sumen.
+    var ownBackground = true { didSet { applyColors() } }
+    var isBlueKey: Bool { isBlue }
+
+    /// Transparencia de las etiquetas (solo en las teclas de la animación).
+    func setLabelAlpha(_ a: CGFloat) {
+        main.alpha = a
+        secondary.alpha = a
+        icon.alpha = a
+    }
+
     func setPressed(_ p: Bool) {
         pressed = p
         applyColors()
@@ -138,7 +150,7 @@ final class KeyCapView: UIView {
             main.textColor = .white
             icon.tintColor = .white
         } else {
-            backgroundColor = pressed ? theme.keyBgPressed : theme.keyBg
+            backgroundColor = !ownBackground ? .clear : (pressed ? theme.keyBgPressed : theme.keyBg)
             main.textColor = theme.text
             icon.tintColor = theme.text
         }

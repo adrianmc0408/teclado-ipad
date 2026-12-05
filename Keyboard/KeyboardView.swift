@@ -730,7 +730,11 @@ final class KeyboardView: UIView {
     // MARK: animación de dividir / juntar
 
     private final class Morph {
-        var items: [(id: String, view: KeyCapView, from: CGRect, to: CGRect, a0: CGFloat, a1: CGFloat)] = []
+        var items: [(id: String, view: KeyCapView, bg: UIView?, from: CGRect, to: CGRect, a0: CGFloat, a1: CGFloat)] = []
+        /// Capa con los fondos de todas las teclas, opacos, y la transparencia de la tecla puesta
+        /// una sola vez a la capa entera: donde dos teclas se cruzan se ve una sola forma, no
+        /// una zona más clara (las teclas del modo oscuro son translúcidas).
+        var bgHost: UIView?
         /// Alto con el que se calcularon `from` y `to`.
         var height: CGFloat = 0
         var startSplit = false
@@ -792,15 +796,32 @@ final class KeyboardView: UIView {
         mo.progress = split ? 1 : 0
         mo.height = bounds.height
         let (fromMap, toMap, order) = morphMaps()
+        // el color de tecla sin transparencia; la transparencia, a la capa entera
+        var white: CGFloat = 1, keyAlpha: CGFloat = 1
+        theme.keyBg.resolvedColor(with: traitCollection).getWhite(&white, alpha: &keyAlpha)
+        let host = UIView(frame: bounds)
+        host.isUserInteractionEnabled = false
+        host.alpha = keyAlpha
+        insertSubview(host, belowSubview: globeButton)
+        mo.bgHost = host
         for id in order {
             let f = fromMap[id], t = toMap[id]
             guard let ref = t ?? f else { continue }
             let v = KeyCapView(frame: (split ? (t ?? f)! : (f ?? t)!).frame)
             configure(v, for: ref, splitMode: t != nil)
             insertSubview(v, belowSubview: globeButton)
+            var bg: UIView?
+            if !v.isBlueKey {
+                v.ownBackground = false
+                let b = UIView()
+                b.backgroundColor = UIColor(white: white, alpha: 1)
+                b.layer.cornerCurve = .continuous
+                host.addSubview(b)
+                bg = b
+            }
             // posiciones guardadas respecto al borde de abajo, que es lo que no se mueve
             let h = bounds.height
-            mo.items.append((id, v, (f ?? t)!.frame.offsetBy(dx: 0, dy: -h), (t ?? f)!.frame.offsetBy(dx: 0, dy: -h),
+            mo.items.append((id, v, bg, (f ?? t)!.frame.offsetBy(dx: 0, dy: -h), (t ?? f)!.frame.offsetBy(dx: 0, dy: -h),
                              f == nil ? 0 : 1, t == nil ? 0 : 1))
         }
         for (_, c) in caps { c.isHidden = true }
@@ -816,15 +837,35 @@ final class KeyboardView: UIView {
         // la primera vez); las teclas se colocan desde abajo
         if resize { delegate?.kbMorphHeight(p) }
         let h = bounds.height
+        mo.bgHost?.frame = bounds
+        var frames: [CGRect] = []
+        var alphas: [CGFloat] = []
         for it in mo.items {
-            let r = CGRect(x: it.from.minX + (it.to.minX - it.from.minX) * p,
-                           y: h + it.from.minY + (it.to.minY - it.from.minY) * p,
-                           width: it.from.width + (it.to.width - it.from.width) * p,
-                           height: it.from.height + (it.to.height - it.from.height) * p)
-            it.view.frame = r
+            frames.append(CGRect(x: it.from.minX + (it.to.minX - it.from.minX) * p,
+                                 y: h + it.from.minY + (it.to.minY - it.from.minY) * p,
+                                 width: it.from.width + (it.to.width - it.from.width) * p,
+                                 height: it.from.height + (it.to.height - it.from.height) * p))
             // las teclas que solo existen en un modo aparecen o desaparecen a mitad de camino
-            let a = it.a0 + (it.a1 - it.a0) * min(1, max(0, (p - 0.2) / 0.6))
-            it.view.alpha = a
+            alphas.append(it.a0 + (it.a1 - it.a0) * min(1, max(0, (p - 0.2) / 0.6)))
+        }
+        for (i, it) in mo.items.enumerated() {
+            let r = frames[i]
+            it.view.frame = r
+            it.view.alpha = alphas[i]
+            if let b = it.bg {
+                b.frame = r
+                b.layer.cornerRadius = min(r.height * 0.18, 13)
+                b.alpha = alphas[i]
+            }
+            // las etiquetas de una tecla que pasa por encima de otra se desvanecen mientras se
+            // cruzan, en vez de verse las dos a la vez («.?12🙂»)
+            var over: CGFloat = 0
+            let area = max(1, r.width * r.height)
+            for (j, s) in frames.enumerated() where j != i {
+                let x = r.intersection(s)
+                if !x.isNull { over = max(over, x.width * x.height / area * alphas[j]) }
+            }
+            it.view.setLabelAlpha(1 - min(1, max(0, (over - 0.05) / 0.35)))
         }
     }
 
@@ -850,6 +891,7 @@ final class KeyboardView: UIView {
         finishAnim = (mo.progress, target, CACurrentMediaTime(), { [weak self] in
             guard let self = self else { return }
             for it in mo.items { it.view.removeFromSuperview() }
+            mo.bgHost?.removeFromSuperview()
             self.morph = nil
             let changed = wantSplit != self.split
             if changed {
