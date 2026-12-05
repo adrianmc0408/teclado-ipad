@@ -33,7 +33,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// Panel de emojis (en el sitio de las teclas), creado la primera vez que se abre.
     private var emojiPanel: EmojiPanel?
     /// Para que un aviso de la barra no borre otro posterior al quitarse.
-    private var barMessageToken = 0
+    /// El menú de una sugerencia (olvidarla), si está abierto.
+    private var barMenu: BarMenu?
     private var autocorrectOn: Bool { Ajustes.on(Ajustes.correccion) }
 
     static let barHeight: CGFloat = 44
@@ -73,7 +74,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onPick = { [weak self] s in self?.pick(s) }
         bar.onPaste = { [weak self] in self?.paste() }
         bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
-        bar.onEmojiLongPress = { [weak self] in self?.showFieldInfo() }
         bar.onSearchPick = { [weak self] e in self?.insertEmoji(e) }
         bar.onSearchStart = { [weak self] in self?.startEmojiSearch() }
         bar.onSearchClear = { [weak self] in
@@ -82,7 +82,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.showEmojiSearch()
         }
         bar.onSearchClose = { [weak self] in self?.closeEmojis() }
-        bar.onLongPress = { [weak self] s in self?.offerForget(s) }
+        bar.onLongPress = { [weak self] s, r in self?.offerForget(s, at: r) }
         // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
         DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀"); Emojis.prepararBusqueda() }
         engine.onUpdate = { [weak self] in self?.refreshSuggestions() }
@@ -132,6 +132,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        barMenu?.close()
         engine.save()
         touchModel.save()
     }
@@ -340,6 +341,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     private func refreshSuggestionsNow() {
+        if barMenu != nil { return }        // con el menú abierto, la barra se queda como está
         if emojiQuery != nil { showEmojiSearch(); return }
         // con el panel de emojis abierto, la barra solo enseña el campo «Buscar emoji»
         if let p = emojiPanel, !p.isHidden { bar.setSearch(nil, results: []); return }
@@ -652,12 +654,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func pick(_ s: Suggestion) {
         if let a = s.action { backup(a); return }
-        if let f = s.forget {
-            engine.forget(f)
-            showBarMessage("✓ «\(f)» olvidada")
-            return
-        }
-        if s.dismiss { barMessageToken += 1; refreshSuggestions(); return }
         if s.emoji { pickEmoji(s.text); return }
         let word = currentWord()
         let prevWord = wordBefore(dropping: word.count)
@@ -749,88 +745,32 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         refreshSuggestions()
     }
 
-    /// Mantener pulsada una sugerencia: si es una palabra aprendida, ofrece olvidarla.
-    private func offerForget(_ s: Suggestion) {
-        guard s.action == nil, s.forget == nil, !s.dismiss, !s.emoji, !s.text.isEmpty else { return }
+    /// Mantener pulsada una sugerencia: si es una palabra aprendida, un menú como los de iOS bajo
+    /// ella ofrece olvidarla; si no, un aviso.
+    private func offerForget(_ s: Suggestion, at r: CGRect) {
+        guard barMenu == nil, s.action == nil, !s.emoji, !s.text.isEmpty else { return }
         if hasFullAccess && Ajustes.on(Ajustes.vibracion) { haptic.impactOccurred(intensity: 0.9) }
         guard engine.canForget(s.text) else {
-            showBarMessage("«\(s.text)» no la ha aprendido de ti")
+            bar.showToast("«\(s.text)» no la ha aprendido de ti", symbol: "info.circle", tint: .secondaryLabel)
             return
         }
-        barMessageToken += 1
-        bar.set([Suggestion(title: "Olvidar «\(s.text)»", text: "", highlighted: true, forget: s.text),
-                 Suggestion(title: "Cancelar", text: "", dismiss: true)])
-    }
-
-    /// Un aviso en la barra que se quita solo.
-    private func showBarMessage(_ t: String) {
-        bar.set([Suggestion(title: t, text: "", dismiss: true)])
-        barMessageToken += 1
-        let tok = barMessageToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
-            guard let self = self, self.barMessageToken == tok else { return }
+        let word = s.text
+        let anchor = bar.convert(r, to: view)
+        let menu = BarMenu(options: [
+            BarMenu.Option(title: "Olvidar «\(word)»", symbol: "trash", destructive: true) { [weak self] in
+                guard let self = self else { return }
+                self.engine.forget(word)
+                self.bar.showToast("«\(word)» olvidada", symbol: "checkmark", tint: .systemGreen)
+            },
+        ], anchor: anchor, in: view)
+        menu.onClose = { [weak self] in
+            guard let self = self else { return }
+            self.barMenu = nil
+            self.bar.focused = nil
             self.refreshSuggestions()
         }
-    }
-
-    // MARK: qué sabe el teclado del campo (prueba)
-
-    /// La conversación en la que escribes, si la app la da (iPadOS 18.4+: Mail y Mensajes la
-    /// dan al teclado de Apple para las respuestas inteligentes; no está claro si llega a
-    /// teclados de terceros): «correo 5 msj hilo ab12cd», «chat ...» o «nada».
-    private func conversationInfo() -> String {
-        #if compiler(>=6.1)
-        if #available(iOS 18.4, *) {
-            guard let c = proxy.conversationContext ?? nil else { return "nada" }
-            let cls = String(describing: type(of: c))
-            let kind = cls.contains("Mail") ? "correo" : cls.contains("Message") ? "chat" : cls
-            return "\(kind) \(c.entries.count) msj hilo \(c.threadIdentifier.prefix(6))"
-        }
-        return "nada (iPadOS < 18.4)"
-        #else
-        return "? (compilado sin SDK 18.4)"
-        #endif
-    }
-
-    /// Mantener pulsado el botón de emojis: qué sabe el teclado del campo donde escribes
-    /// (conversación, tipo de teclado, tecla de intro...). Para ver en qué se diferencian
-    /// Mail y WhatsApp y decidir cuándo sugerir emojis. Con acceso completo se copia todo.
-    private func showFieldInfo() {
-        func name(_ names: [String], _ i: Int) -> String { i >= 0 && i < names.count ? names[i] : "\(i)" }
-        let conv = conversationInfo()
-        let kb = name(["normal", "ascii", "num+punt", "url", "numérico", "teléfono", "nombre+tel", "email",
-                       "decimal", "twitter", "búsqueda", "ascii-num"], (proxy.keyboardType ?? .default).rawValue)
-        let ret = name(["intro", "ir", "google", "unirse", "siguiente", "ruta", "buscar", "enviar", "yahoo",
-                        "ok", "emergencia", "continuar"], (proxy.returnKeyType ?? .default).rawValue)
-        let content = (proxy.textContentType ?? nil)?.rawValue ?? "-"
-        let caps = name(["no", "palabras", "frases", "todo"], (proxy.autocapitalizationType ?? .sentences).rawValue)
-        let corr = name(["auto", "no", "sí"], (proxy.autocorrectionType ?? .default).rawValue)
-        let spell = name(["auto", "no", "sí"], (proxy.spellCheckingType ?? .default).rawValue)
-        let quotes = name(["auto", "no", "sí"], (proxy.smartQuotesType ?? .default).rawValue)
-        let autoRet = (proxy.enablesReturnKeyAutomatically ?? false) ? "sí" : "no"
-        let before = proxy.documentContextBeforeInput ?? ""
-        let doc = proxy.documentIdentifier.uuidString.prefix(4)
-        let lines = [
-            "Conversación: \(conv)",
-            "Teclado: \(kb) · Intro: \(ret) · Contenido: \(content)",
-            "Mayús: \(caps) · Corrección: \(corr) · Ortografía: \(spell) · Comillas: \(quotes)",
-            "Intro solo con texto: \(autoRet) · Texto antes: \(before.count) letras, \(before.contains("\n") ? "varias líneas" : "una línea") · Doc: \(doc)",
-            "Emojis aquí: \(emojisHere ? "sí" : "no") (\(Emojis.usosEn(fieldKey)) puestos) · Huella: \(fieldKey)",
-            "iPadOS \(UIDevice.current.systemVersion)",
-        ]
-        if hasFullAccess { UIPasteboard.general.string = lines.joined(separator: "\n") }
-        bar.set([
-            Suggestion(title: "Conv: \(conv)", text: "", dismiss: true),
-            Suggestion(title: "\(kb) · \(ret) · \(content)", text: "", dismiss: true),
-            Suggestion(title: "Emojis aquí: \(emojisHere ? "sí" : "no") (\(Emojis.usosEn(fieldKey)))"
-                       + (hasFullAccess ? " · copiado ✓" : ""), text: "", dismiss: true),
-        ])
-        barMessageToken += 1
-        let tok = barMessageToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            guard let self = self, self.barMessageToken == tok else { return }
-            self.refreshSuggestions()
-        }
+        barMenu = menu
+        bar.focused = bar.index(at: r)
     }
 
     // MARK: panel de emojis

@@ -73,7 +73,11 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   - Lo que se estropea se deshace borrando y a la segunda se aprende; las palabras que escribes a menudo, tus contactos y tus sustituciones ya no se corrigen.
 - **Mayúscula tras «¿» y «¡»** que abren frase («¿Qué tal?»), pero no tras una coma («Hola, ¿qué tal?»). En campos de nombres (`.words`) también.
 - **Espacio y signo tras elegir sugerencia**: la sugerencia pone su espacio detrás; si lo siguiente es un signo (. , ? ! ; : )) el espacio pasa detrás de él («hola ,» → «hola, »), como en el de Apple (`autoSpace`).
-- **Olvidar una palabra aprendida**: mantener pulsada una sugerencia ofrece «Olvidar «x»» (o avisa si no la ha aprendido de ti). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
+- **Olvidar una palabra aprendida**: mantener pulsada una sugerencia abre bajo ella un menú como los de iOS
+  (`BarMenu`: encima de las teclas, porque por arriba está la app; crece desde la palabra con un muelle, se cierra
+  tocando fuera; la palabra resaltada y las demás apagadas, `SuggestionBar.focused`) con «Olvidar «x»» en rojo y una
+  papelera. Si no la ha aprendido de ti, un aviso. Los avisos de la barra son una cápsula con icono que entra con un
+  muelle y se va sola (`SuggestionBar.showToast`). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
 - **Emojis**:
   - Sugerencia en la barra tras una palabra (`Emojis.para`), por orden: el emoji que **tú** sueles poner detrás de esa palabra (2 veces o más; se aprende al ponerlo desde la barra o el panel justo tras la palabra: `parejasEmoji`, entra en la copia y se borra al olvidar la palabra), las risas («jaja…», «jeje…», «xd» → 😂) y las **palabras clave oficiales de Unicode en español** (CLDR `annotations/es.xml` → `Resources/emojis_palabras.tsv` con `modelo/generar_palabras_emoji.py`: 1.115 palabras; nombre del emoji > palabra del nombre > solo palabra clave, y esta última solo con los 100 emojis más usados; fuera las 400 palabras más frecuentes salvo con emoji muy usado y las genéricas como «cara»; prueba también sin la «s» o «es» final). Además, la **bandera de un país** escrito en español o inglés («Italia»,
   «Japan» → 🇮🇹 🇯🇵; nombres de una palabra con `Locale`, `porPais`) y, si escribes en inglés
@@ -88,8 +92,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     WhatsApp (corrección sí, comillas sí, intro solo con texto). Se cuentan los emojis que pones en cada huella
     (`Emojis.puesto(en:)`, `camposEmoji`, entra en la copia; la app tiene «Olvidar dónde uso emojis»). Las palabras
     clave y los tuyos salen si llevas 2 o más en esa huella, si la tecla de intro es «Enviar» o si ya hay un emoji en
-    el texto (`emojisHere`); los del modelo, siempre. Mantener pulsado 🙂 enseña la huella y si salen emojis
-    (`showFieldInfo`; con acceso completo lo copia).
+    el texto (`emojisHere`); los del modelo, siempre. (Hubo una herramienta para ver la huella manteniendo pulsado
+    el 🙂, `showFieldInfo`; se quitó el 5 dic 2026: sin otros teclados no había 🙂 en la barra.)
   - **Buscar emojis**, como en el teclado de Apple: con el panel abierto, la barra enseña el campo «Buscar emoji» a
     la derecha; al tocarlo vuelven las letras, que escriben en la búsqueda (no en el campo), con cursor parpadeante y
     ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan; al cambiar,

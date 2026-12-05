@@ -6,10 +6,17 @@ final class SuggestionBar: UIView {
     var onPick: ((Suggestion) -> Void)?
     var onPaste: (() -> Void)?
     var onEmoji: (() -> Void)?
-    /// Mantener pulsado el botón de emojis (de momento, ver qué sabe el teclado del campo).
-    var onEmojiLongPress: (() -> Void)?
-    /// Mantener pulsada una sugerencia (para olvidar una palabra aprendida).
-    var onLongPress: ((Suggestion) -> Void)?
+    /// Mantener pulsada una sugerencia (para olvidar una palabra aprendida), con su sitio en la barra.
+    var onLongPress: ((Suggestion, CGRect) -> Void)?
+    /// La sugerencia con el menú abierto: resaltada y las demás apagadas (nil: todas normales).
+    var focused: Int? { didSet { if oldValue != focused { UIView.animate(withDuration: 0.2) { self.apply() } } } }
+
+    // aviso que se va solo («más» olvidada): una cápsula con icono en el centro de la barra
+    private let toast = UIView()
+    private let toastIcon = UIImageView()
+    private let toastLabel = UILabel()
+    private var toastToken = 0
+    private var toastShown = false
 
     private var buttons: [UIButton] = []
     private var separators: [UIView] = []
@@ -72,9 +79,6 @@ final class SuggestionBar: UIView {
         addSubview(pasteButton)
         emojiButton.setImage(UIImage(systemName: "face.smiling", withConfiguration: cfg), for: .normal)
         emojiButton.addTarget(self, action: #selector(emojiTapped), for: .touchUpInside)
-        let elp = UILongPressGestureRecognizer(target: self, action: #selector(emojiLongPress(_:)))
-        elp.minimumPressDuration = 0.6
-        emojiButton.addGestureRecognizer(elp)
         addSubview(emojiButton)
         searchField.layer.cornerRadius = 10
         searchField.layer.cornerCurve = .continuous
@@ -99,6 +103,14 @@ final class SuggestionBar: UIView {
         addSubview(searchScroll)
         searchEmpty.font = .systemFont(ofSize: 15)
         searchScroll.addSubview(searchEmpty)
+        toast.layer.cornerCurve = .continuous
+        toast.alpha = 0
+        toast.isUserInteractionEnabled = false
+        toastIcon.contentMode = .center
+        toast.addSubview(toastIcon)
+        toastLabel.font = .systemFont(ofSize: 16)
+        toast.addSubview(toastLabel)
+        addSubview(toast)
         apply()
     }
 
@@ -211,20 +223,41 @@ final class SuggestionBar: UIView {
             setNeedsLayout()
             return
         }
+        let content: CGFloat = toastShown ? 0 : 1
         for (i, b) in buttons.enumerated() {
             if i < items.count {
                 let it = items[i]
                 b.isHidden = false
                 b.setTitle(it.title, for: .normal)
                 b.titleLabel?.font = it.emoji ? .systemFont(ofSize: 25)
-                    : .systemFont(ofSize: 18, weight: it.highlighted ? .semibold : .regular)
+                    : .systemFont(ofSize: it.action != nil ? 16 : 18, weight: it.highlighted && it.action == nil ? .semibold : .regular)
                 b.setTitleColor(theme.barText, for: .normal)
-                b.backgroundColor = it.highlighted ? theme.barHighlight : .clear
+                b.backgroundColor = it.highlighted || focused == i ? theme.barHighlight : .clear
+                // la copia de seguridad: cápsula con icono, como un botón de iOS
+                if let a = it.action {
+                    let sym = a == .export ? "doc.on.doc" : "arrow.down.doc"
+                    b.setImage(UIImage(systemName: sym, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15)), for: .normal)
+                    b.tintColor = theme.barText
+                    b.imageEdgeInsets = UIEdgeInsets(top: 0, left: -4, bottom: 0, right: 4)
+                    b.titleEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: -4)
+                } else {
+                    b.setImage(nil, for: .normal)
+                    b.imageEdgeInsets = .zero
+                    b.titleEdgeInsets = .zero
+                }
+                b.alpha = content * (focused == nil || focused == i ? 1 : 0.3)
             } else {
                 b.isHidden = true
             }
         }
-        for v in separators { v.backgroundColor = theme.barSeparator }
+        for v in separators {
+            v.backgroundColor = theme.barSeparator
+            v.alpha = content * (focused == nil ? 1 : 0)
+        }
+        pasteButton.alpha = content
+        emojiButton.alpha = content
+        toast.backgroundColor = theme.barHighlight
+        toastLabel.textColor = theme.barText
         pasteButton.tintColor = theme.barText
         emojiButton.tintColor = theme.barText
         setNeedsLayout()
@@ -272,8 +305,14 @@ final class SuggestionBar: UIView {
         let words = min(3, items.prefix { !$0.emoji }.count)
         let emojis = words < 3 ? min(3, items.count - words) : 0
         for (i, btn) in buttons.enumerated() {
-            if i < words {
+            if i < words, i < items.count, items[i].action != nil {
+                // botón de la copia de seguridad: cápsula a su medida, centrada
+                let fit = min(total, btn.sizeThatFits(CGSize(width: total, height: b.height)).width + 44)
+                btn.frame = CGRect(x: (b.width - fit) / 2, y: 6, width: fit, height: b.height - 12)
+                btn.layer.cornerRadius = btn.frame.height / 2
+            } else if i < words {
                 btn.frame = CGRect(x: x0 + CGFloat(i) * w + 3, y: 5, width: w - 6, height: b.height - 10)
+                btn.layer.cornerRadius = 8
             } else if i < words + emojis {
                 // los emojis, repartidos en el último hueco
                 let ew = w / CGFloat(emojis)
@@ -282,12 +321,55 @@ final class SuggestionBar: UIView {
                 btn.isHidden = true
             }
         }
+        layoutToast()
         func occupied(_ s: Int) -> Bool { s < words || (s == 2 && emojis > 0) }
         func lit(_ s: Int) -> Bool { s < words && items[s].highlighted }
         for (i, v) in separators.enumerated() {
             let visible = occupied(i) && occupied(i + 1) && !lit(i) && !lit(i + 1)
             v.isHidden = !visible
             v.frame = CGRect(x: x0 + CGFloat(i + 1) * w - 0.5, y: b.height * 0.28, width: 1, height: b.height * 0.44)
+        }
+    }
+
+    /// La sugerencia que ocupa ese sitio de la barra (el de `onLongPress`).
+    func index(at r: CGRect) -> Int? {
+        buttons.firstIndex { !$0.isHidden && $0.frame == r }
+    }
+
+    private func layoutToast() {
+        let tw = min(bounds.width - 100, toastLabel.sizeThatFits(CGSize(width: 1000, height: 30)).width)
+        let h = max(10, bounds.height - 12), w = tw + 20 + 8 + 2 * 14
+        toast.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        toast.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        toast.layer.cornerRadius = h / 2
+        toastIcon.frame = CGRect(x: 14, y: 0, width: 20, height: h)
+        toastLabel.frame = CGRect(x: 14 + 20 + 8, y: 0, width: tw, height: h)
+    }
+
+    /// Aviso que se va solo: una cápsula con icono que entra con un muelle mientras las
+    /// sugerencias se desvanecen, y al rato se va con un fundido.
+    func showToast(_ text: String, symbol: String, tint: UIColor) {
+        toastToken += 1
+        let tok = toastToken
+        toastLabel.text = text
+        toastIcon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        toastIcon.tintColor = tint
+        layoutToast()
+        if !toastShown { toast.transform = CGAffineTransform(scaleX: 0.85, y: 0.85) }
+        toastShown = true
+        UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0.3,
+                       options: [.allowUserInteraction]) {
+            self.toast.alpha = 1
+            self.toast.transform = .identity
+            self.apply()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+            guard let self = self, self.toastToken == tok else { return }
+            self.toastShown = false
+            UIView.animate(withDuration: 0.25) {
+                self.toast.alpha = 0
+                self.apply()
+            }
         }
     }
 
@@ -312,12 +394,8 @@ final class SuggestionBar: UIView {
 
     @objc private func emojiTapped() { onEmoji?() }
 
-    @objc private func emojiLongPress(_ g: UILongPressGestureRecognizer) {
-        if g.state == .began { onEmojiLongPress?() }
-    }
-
     @objc private func longPress(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, let b = g.view, b.tag < items.count else { return }
-        onLongPress?(items[b.tag])
+        onLongPress?(items[b.tag], b.frame)
     }
 }

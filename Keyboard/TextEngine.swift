@@ -7,8 +7,6 @@ struct Suggestion {
     var highlighted = false   // la que se aplicará al pulsar espacio
     var action: Backup.Action? = nil   // botón de la copia de seguridad, no una palabra
     var emoji = false         // un emoji que va con la palabra («gracias» → 🙏)
-    var forget: String? = nil // botón «Olvidar» de una palabra aprendida
-    var dismiss = false       // aviso o «Cancelar»: al pulsarlo vuelven las sugerencias
 }
 
 /// Un idioma: su vocabulario, su modelo neuronal y el corrector del sistema para él.
