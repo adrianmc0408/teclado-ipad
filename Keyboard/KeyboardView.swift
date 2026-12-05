@@ -104,7 +104,9 @@ final class KeyboardView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if let mo = morph {
-            // el teclado ha cambiado de alto a mitad del gesto: recolocar desde abajo
+            // el teclado ha cambiado de alto a mitad del gesto: las dos disposiciones se
+            // vuelven a calcular con el alto nuevo (ya sin aplastar) y se recoloca desde abajo
+            if abs(bounds.height - mo.height) > 0.5 { refreshMorphTargets(mo) }
             setMorph(progress: mo.progress, resize: false)
             return
         }
@@ -116,10 +118,18 @@ final class KeyboardView: UIView {
         let b = bounds
         let m = KeyboardView.metrics(width: b.width, split: sp)
         let gap = m.gap
-        let vgap = m.vgap
         // alto de fila fijo de cada modo y filas pegadas abajo: así, mientras el teclado
         // crece o encoge al cambiar de modo, las teclas no se estiran ni saltan
-        let rh = m.rowH
+        var rh = m.rowH
+        var vgap = m.vgap
+        // iPadOS tarda en dar el alto pedido (al juntar, el completo es más alto): mientras
+        // tanto las filas se aplastan un poco para caber, en vez de quedar cortadas arriba
+        // y esperar a que crezca (con un gesto rápido parecía que el teclado «se pensaba»)
+        let room = b.height - m.top - m.bottom, need = 4 * rh + 3 * vgap
+        if room > 0, room < need - 0.5 {
+            let s = max(0.6, room / need)
+            rh *= s; vgap *= s
+        }
         func rowY(_ r: Int) -> CGFloat { b.height - m.bottom - CGFloat(4 - r) * rh - CGFloat(3 - r) * vgap }
         let unit = m.unit
         var placed: [PlacedKey] = []
@@ -625,7 +635,9 @@ final class KeyboardView: UIView {
     // MARK: animación de dividir / juntar
 
     private final class Morph {
-        var items: [(view: KeyCapView, from: CGRect, to: CGRect, a0: CGFloat, a1: CGFloat)] = []
+        var items: [(id: String, view: KeyCapView, from: CGRect, to: CGRect, a0: CGFloat, a1: CGFloat)] = []
+        /// Alto con el que se calcularon `from` y `to`.
+        var height: CGFloat = 0
         var startSplit = false
         var d0: CGFloat = 0
         var progress: CGFloat = 0
@@ -654,11 +666,8 @@ final class KeyboardView: UIView {
         }
     }
 
-    private func startMorph(d0: CGFloat) {
-        let mo = Morph()
-        mo.startSplit = split
-        mo.d0 = d0
-        mo.progress = split ? 1 : 0
+    /// Las teclas del completo (`from`) y del dividido (`to`) con el alto actual, por identidad.
+    private func morphMaps() -> (from: [String: PlacedKey], to: [String: PlacedKey], order: [String]) {
         let full = computeLayout(split: false).keys.filter { !$0.ghost }
         let spl = computeLayout(split: true).keys.filter { !$0.ghost }
         var fromMap: [String: PlacedKey] = [:]
@@ -666,6 +675,28 @@ final class KeyboardView: UIView {
         var order: [String] = []
         for k in full { for id in morphIds(k, splitMode: false) { fromMap[id] = k; if !order.contains(id) { order.append(id) } } }
         for k in spl { for id in morphIds(k, splitMode: true) { toMap[id] = k; if !order.contains(id) { order.append(id) } } }
+        return (fromMap, toMap, order)
+    }
+
+    private func refreshMorphTargets(_ mo: Morph) {
+        let (fromMap, toMap, _) = morphMaps()
+        let h = bounds.height
+        for i in mo.items.indices {
+            let id = mo.items[i].id
+            guard let ref = toMap[id] ?? fromMap[id] else { continue }
+            mo.items[i].from = (fromMap[id] ?? ref).frame.offsetBy(dx: 0, dy: -h)
+            mo.items[i].to = ref.frame.offsetBy(dx: 0, dy: -h)
+        }
+        mo.height = h
+    }
+
+    private func startMorph(d0: CGFloat) {
+        let mo = Morph()
+        mo.startSplit = split
+        mo.d0 = d0
+        mo.progress = split ? 1 : 0
+        mo.height = bounds.height
+        let (fromMap, toMap, order) = morphMaps()
         for id in order {
             let f = fromMap[id], t = toMap[id]
             guard let ref = t ?? f else { continue }
@@ -674,7 +705,7 @@ final class KeyboardView: UIView {
             insertSubview(v, belowSubview: globeButton)
             // posiciones guardadas respecto al borde de abajo, que es lo que no se mueve
             let h = bounds.height
-            mo.items.append((v, (f ?? t)!.frame.offsetBy(dx: 0, dy: -h), (t ?? f)!.frame.offsetBy(dx: 0, dy: -h),
+            mo.items.append((id, v, (f ?? t)!.frame.offsetBy(dx: 0, dy: -h), (t ?? f)!.frame.offsetBy(dx: 0, dy: -h),
                              f == nil ? 0 : 1, t == nil ? 0 : 1))
         }
         for (_, c) in caps { c.isHidden = true }
