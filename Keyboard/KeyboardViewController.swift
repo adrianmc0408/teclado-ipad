@@ -608,7 +608,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     func kbTrackpad(active: Bool) {
         kbTrackpadActive = active
         if active { trackpad.begin() } else { trackpad.end() }
-        UIView.animate(withDuration: 0.15) { self.bar.alpha = active ? 0.3 : 1 }
+        UIView.animate(withDuration: 0.15) { self.bar.alpha = active ? 0.4 : 1 }
         if !active {
             wordTouches = []
             updateShift()

@@ -16,6 +16,9 @@ struct Theme {
     // tiñe el fondo, la tecla coge el tinte (medido en capturas: alfa ≈ 0,165).
     var keyBg: UIColor { Theme.dyn(.white, UIColor(white: 1, alpha: 0.165)) }
     var keyBgPressed: UIColor { Theme.dyn(UIColor(red: 0.70, green: 0.72, blue: 0.76, alpha: 1), UIColor(white: 1, alpha: 0.33)) }
+    /// Con el trackpad, las teclas sin letras y casi transparentes, como en el de Apple
+    /// (medido: claro 241 sobre fondo 226, oscuro 54 sobre 32).
+    var keyBgTrackpad: UIColor { Theme.dyn(UIColor(white: 1, alpha: 0.52), UIColor(white: 1, alpha: 0.10)) }
     var specialBg: UIColor { keyBg }
     var specialBgPressed: UIColor { keyBgPressed }
     var text: UIColor { Theme.dyn(UIColor(white: 5 / 255, alpha: 1), UIColor(white: 250 / 255, alpha: 1)) }
@@ -107,15 +110,23 @@ final class KeyCapView: UIView {
         }
     }
 
+    private var trackpad = false
+
     func setLabelsHidden(_ hidden: Bool) {
-        main.alpha = hidden ? 0 : (flickPreview ? 0 : 1)
-        secondary.alpha = hidden ? 0 : 1
-        icon.alpha = hidden ? 0 : 1
+        trackpad = hidden
+        UIView.animate(withDuration: 0.15) {
+            self.main.alpha = hidden ? 0 : (self.flickPreview ? 0 : 1)
+            self.secondary.alpha = hidden ? 0 : 1
+            self.icon.alpha = hidden ? 0 : 1
+            self.applyColors()
+        }
     }
 
     private func applyColors() {
         layer.shadowOpacity = 0
-        if isBlue {
+        if trackpad {
+            backgroundColor = theme.keyBgTrackpad   // ni azul ni pulsada: todas iguales
+        } else if isBlue {
             backgroundColor = pressed ? theme.keyBgPressed : theme.accent
             main.textColor = .white
             icon.tintColor = .white

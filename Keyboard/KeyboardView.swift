@@ -569,6 +569,7 @@ final class KeyboardView: UIView {
         f.accum = 0
         f.accumY = 0
         f.linesSent = 0
+        if let k = f.key { press(k, false) }      // la barra no se queda marcada, como en el de Apple
         for (_, c) in caps { c.setLabelsHidden(true) }
         delegate?.kbTrackpad(active: true)
         delegate?.kbFeedback(2)
