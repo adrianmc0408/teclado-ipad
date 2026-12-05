@@ -112,8 +112,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     IA (`TextEngine.searchEmojis`, solo con palabras enteras que conoce): lo buscado como frase y los emojis más
     probables detrás, divididos por su probabilidad sin contexto elevada a 0,5 para que no salgan siempre 😂 ❤️
     (`modelo/probar_busqueda_emojis.py`: «cumple» → 🎂 🥳 🎊, «finde» → 🤙 🍻, «resaca» → 😣 🥴, «asco» → 🤢 🤮; solo
-    los 307 emojis del modelo). Si por palabras salen 8 o más, solo esos (la IA metía 😂 😭 😎 al buscar
-    «animal»); si no, los de palabras y detrás hasta 8 de la IA (`Emojis.unir`).
+    los 307 emojis del modelo). Si por palabras sale alguno, solo esos, como en el de Apple (la IA detrás
+    metía los de siempre: 😂 💩 😒 tras «perro»); la IA solo cuando no hay ninguno, hasta 8.
   - Panel con el botón 🙂 a la izquierda de la barra (si no hay otros teclados instalados, iOS no pide el globo — `needsInputModeSwitchKey` — y el 🙂 va en el sitio del globo, como tecla, y sale de la barra; `kbEmojiKey`): ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 8 categorías como las de Apple; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
   - **Todos los emojis de Unicode** (`Keyboard/Resources/emojis.tsv`, 1.923 emojis y 1.660 variantes de tono, Unicode 18.0), generados con `modelo/generar_emojis.py` desde `emoji-test.txt` de unicode.org (para actualizar: descargar el nuevo y volver a ejecutarlo). Orden de Unicode, que es el que sigue Apple; caras y personas juntas y actividades antes que viajes, como en el de Apple.
   - Solo se enseña lo que el iPad sabe dibujar: hasta la versión de emoji que trae seguro su iPadOS (17.0: 15.0, 17.4: 15.1, 18.4: 16.0) y los más nuevos si la fuente `AppleColorEmoji` los dibuja como un solo dibujo (`Emojis.dibujable`, CoreText).
