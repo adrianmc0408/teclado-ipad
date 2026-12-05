@@ -57,6 +57,7 @@ final class KeyboardView: UIView {
         var timer: Timer?
         var accum: CGFloat = 0
         var accumY: CGFloat = 0
+        var linesSent = 0
         var repeats = 0
         init(_ t: UITouch, _ p: CGPoint) {
             touch = t; start = p; last = p; startTime = t.timestamp
@@ -398,18 +399,17 @@ final class KeyboardView: UIView {
             switch f.mode {
             case .trackpad:
                 // como en el de Apple, el dedo se mueve por todo el teclado (y fuera de él) y el
-                // cursor le sigue en las dos direcciones: en horizontal letra a letra, en
-                // vertical línea a línea (cada línea pide más recorrido, para no saltar de
-                // línea sin querer al moverse en horizontal)
+                // cursor le sigue en las dos direcciones. Pasos medidos en el de Apple (Hex,
+                // anomalyco/hex#2192): una línea cada 15,5 pt, la primera a la mitad (8 pt), y
+                // una letra cada 6-7,5 pt
                 f.accumY += p.y - f.last.y
-                let lineStep = max(rowH * 0.5, 26)
-                let m = Int(f.accumY / lineStep)
-                if m != 0 {
-                    delegate?.kbMoveCursorLines(m)
-                    f.accumY -= CGFloat(m) * lineStep
+                let lines = Int((f.accumY / 15.5).rounded())
+                if lines != f.linesSent {
+                    delegate?.kbMoveCursorLines(lines - f.linesSent)
+                    f.linesSent = lines
                 }
                 f.accum += p.x - f.last.x
-                let step: CGFloat = compact ? 8 : 9
+                let step: CGFloat = 7
                 let n = Int(f.accum / step)
                 if n != 0 {
                     delegate?.kbMoveCursor(n)
@@ -568,6 +568,7 @@ final class KeyboardView: UIView {
         trackpadOn = true
         f.accum = 0
         f.accumY = 0
+        f.linesSent = 0
         for (_, c) in caps { c.setLabelsHidden(true) }
         delegate?.kbTrackpad(active: true)
         delegate?.kbFeedback(2)
