@@ -76,7 +76,7 @@ struct ContentView: View {
                 Section("Gestos") {
                     Label("Separa dos dedos sobre el teclado para dividirlo; júntalos para unirlo", systemImage: "arrow.left.and.right")
                     Label("Desliza hacia abajo en una tecla para escribir el carácter gris", systemImage: "arrow.down")
-                    Label("Mantén pulsada la barra espaciadora (o usa dos dedos) para mover el cursor", systemImage: "cursorarrow.motionlines")
+                    Label("Mantén pulsada la barra espaciadora (o usa dos dedos) para mover el cursor, también arriba y abajo", systemImage: "cursorarrow.motionlines")
                     Label("Mantén pulsada una letra para ver los acentos", systemImage: "character")
                     Label("Borra justo después de una autocorrección para deshacerla", systemImage: "delete.left")
                     Label("Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti", systemImage: "hand.tap")

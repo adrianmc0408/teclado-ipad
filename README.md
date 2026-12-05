@@ -4,7 +4,7 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 
 - Teclado completo o dividido: separa dos dedos sobre el teclado para dividirlo y júntalos para unirlo.
 - Deslizar hacia abajo en una tecla escribe el carácter gris (números y símbolos), como el de iPad.
-- Barra espaciadora (o dos dedos) como trackpad para mover el cursor.
+- Barra espaciadora (o dos dedos) como trackpad para mover el cursor, en horizontal y en vertical (línea a línea), con el dedo por todo el teclado.
 - Acentos con pulsación larga, mayúsculas automáticas, doble espacio = punto, bloqueo de mayúsculas.
 - Autocorrección y sugerencias con un modelo de idioma propio que funciona en el propio iPad: pone las
   tildes, eñes y apóstrofos que faltan (también en la palabra anterior al escribir la siguiente: «que tal» →

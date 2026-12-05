@@ -9,6 +9,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbEnter()
     func kbDismiss()
     func kbMoveCursor(_ offset: Int)
+    func kbMoveCursorLines(_ lines: Int)     // trackpad en vertical: arriba (<0) o abajo (>0)
     func kbTrackpad(active: Bool)
     func kbModeChanged(split: Bool)
     func kbMorphHeight(_ progress: CGFloat)
@@ -55,6 +56,7 @@ final class KeyboardView: UIView {
         var mode: Mode = .tap
         var timer: Timer?
         var accum: CGFloat = 0
+        var accumY: CGFloat = 0
         var repeats = 0
         init(_ t: UITouch, _ p: CGPoint) {
             touch = t; start = p; last = p; startTime = t.timestamp
@@ -385,6 +387,17 @@ final class KeyboardView: UIView {
             defer { f.last = p }
             switch f.mode {
             case .trackpad:
+                // como en el de Apple, el dedo se mueve por todo el teclado (y fuera de él) y el
+                // cursor le sigue en las dos direcciones: en horizontal letra a letra, en
+                // vertical línea a línea (cada línea pide más recorrido, para no saltar de
+                // línea sin querer al moverse en horizontal)
+                f.accumY += p.y - f.last.y
+                let lineStep = max(rowH * 0.5, 26)
+                let m = Int(f.accumY / lineStep)
+                if m != 0 {
+                    delegate?.kbMoveCursorLines(m)
+                    f.accumY -= CGFloat(m) * lineStep
+                }
                 f.accum += p.x - f.last.x
                 let step: CGFloat = compact ? 8 : 9
                 let n = Int(f.accum / step)
@@ -538,6 +551,7 @@ final class KeyboardView: UIView {
         f.mode = .trackpad
         trackpadOn = true
         f.accum = 0
+        f.accumY = 0
         for (_, c) in caps { c.setLabelsHidden(true) }
         delegate?.kbTrackpad(active: true)
         delegate?.kbFeedback(2)

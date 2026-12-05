@@ -593,12 +593,42 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     func kbDismiss() { dismissKeyboard() }
 
     func kbMoveCursor(_ offset: Int) {
+        trackpadColumn = nil
         proxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+
+    /// Columna a la que se quiere volver al subir o bajar (como en cualquier editor: al pasar
+    /// por una línea corta no se pierde).
+    private var trackpadColumn: Int?
+
+    /// Sube o baja el cursor `n` líneas. El teclado no ve el campo, solo el texto de alrededor
+    /// del cursor: las líneas son los saltos de línea y, dentro de un párrafo largo, trozos de
+    /// un ancho estimado (los caracteres que caben en una línea de un campo de este ancho).
+    func kbMoveCursorLines(_ n: Int) {
+        let b = Array(proxy.documentContextBeforeInput ?? ""), a = Array(proxy.documentContextAfterInput ?? "")
+        let text = b + a, cur = b.count
+        let w = max(30, Int(view.bounds.width * 0.6 / 8))
+        var lines: [(start: Int, end: Int)] = []
+        var s = 0
+        for i in 0...text.count where i == text.count || text[i].isNewline {
+            var p = s
+            repeat { lines.append((p, min(p + w, i))); p += w } while p < i
+            s = i + 1
+        }
+        guard let l = lines.lastIndex(where: { $0.start <= cur }) else { return }
+        let t = max(0, min(lines.count - 1, l + n))
+        guard t != l else { return }
+        let col = trackpadColumn ?? (cur - lines[l].start)
+        let target = min(lines[t].start + col, lines[t].end)
+        let off = target < cur ? -String(text[target..<cur]).utf16.count : String(text[cur..<target]).utf16.count
+        if off != 0 { proxy.adjustTextPosition(byCharacterOffset: off) }
+        trackpadColumn = col
     }
 
     private var kbTrackpadActive = false
     func kbTrackpad(active: Bool) {
         kbTrackpadActive = active
+        trackpadColumn = nil
         UIView.animate(withDuration: 0.15) { self.bar.alpha = active ? 0.3 : 1 }
         if !active {
             wordTouches = []
