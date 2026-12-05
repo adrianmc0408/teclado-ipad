@@ -39,7 +39,20 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     static let barHeight: CGFloat = 44
     private var proxy: UITextDocumentProxy { textDocumentProxy }
-    private var before: String { proxy.documentContextBeforeInput ?? "" }
+    /// El texto antes del cursor, con el apóstrofo tipográfico (’) como el recto: el teclado
+    /// trabaja con «don't» (como el vocabulario) y al escribir lo pone bonito (`smart`). Mismo
+    /// número de letras, así que borrar y contar siguen cuadrando.
+    private var before: String { (proxy.documentContextBeforeInput ?? "").replacingOccurrences(of: "’", with: "'") }
+
+    /// Comillas y guiones tipográficos, como el teclado de Apple: salvo que el campo los
+    /// quite (`smartQuotesType`/`smartDashesType` = .no) y en direcciones, correos y códigos.
+    private var smartQuotes: Bool { proxy.smartQuotesType != .no && !plainField }
+    private var smartDashes: Bool { proxy.smartDashesType != .no && !plainField }
+
+    /// Lo que pone el teclado (correcciones, sugerencias), con apóstrofo tipográfico si toca.
+    private func smart(_ s: String) -> String {
+        smartQuotes ? s.replacingOccurrences(of: "'", with: "’") : s
+    }
 
     // MARK: ciclo de vida
 
@@ -102,6 +115,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             touchModel.load()
             kb.split = defaults.bool(forKey: "dividido")
         }
+        _ = engine.applyPendingForgets()      // lo que borraste en la lista de la app
         lastKeyboardType = nil
         emojiQuery = nil
         hideEmojiPanel()
@@ -407,7 +421,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                                      centers: { [weak self] l in self?.kb.centers(for: l) ?? [] },
                                      keySize: kb.keySize) {
             for _ in 0..<word.count { proxy.deleteBackward() }
-            proxy.insertText(c)
+            proxy.insertText(smart(c))
             lastCorrection = (word, c, suffix, "")
             engine.learn(c)
             if let p = prevWord { engine.learnPair(p, c) }
@@ -460,7 +474,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             guard let self = self, self.before == snap else { return }
             let tail = " " + cur + suffix
             for _ in 0..<(prev.count + tail.count) { self.proxy.deleteBackward() }
-            self.proxy.insertText(fixed + tail)
+            self.proxy.insertText(self.smart(fixed + tail))
             self.engine.learn(fixed)
             self.lastCorrection = (prev, fixed, tail, " " + (curOriginal ?? cur))
             self.refreshSuggestions()
@@ -479,7 +493,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard sentence.count <= 120, let q = engine.questionFix(sentence) else { return false }
         let tail = q.after + "?"
         for _ in 0..<(q.word.count + tail.count) { proxy.deleteBackward() }
-        proxy.insertText(q.fixed + tail)
+        proxy.insertText(smart(q.fixed + tail))
         engine.learn(q.fixed)
         lastCorrection = (q.word, q.fixed, tail, q.after)
         return true
@@ -487,15 +501,33 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: KeyboardViewDelegate
 
-    func kbInsert(_ text: String, at point: CGPoint?, key: PlacedKey?) {
-        if emojiQuery != nil { emojiQuery! += text.lowercased(); showEmojiSearch(); return }
+    func kbInsert(_ typed: String, at point: CGPoint?, key: PlacedKey?) {
+        if emojiQuery != nil { emojiQuery! += typed.lowercased(); showEmojiSearch(); return }
         lastSpace = 0
+        // comillas y guiones tipográficos, como Apple: «"» abre (“) tras espacio, inicio o un
+        // signo que abre, y si no cierra (”); «'» tras letra es apóstrofo (’, parte de la
+        // palabra: don’t) y si no abre (‘); dos guiones seguidos son una raya (—)
+        var text = typed
+        var apostrophe = typed == "'"
+        let prev = before.last
+        if smartQuotes, typed == "'" || typed == "\"" {
+            let opens = prev == nil || prev!.isWhitespace || "([{«‘“¿¡—-".contains(prev!)
+            if typed == "'" {
+                apostrophe = !opens && (prev!.isLetter || prev!.isNumber)
+                text = apostrophe ? "’" : (opens ? "‘" : "’")
+            } else {
+                text = opens ? "“" : "”"
+            }
+        } else if typed == "-", smartDashes, prev == "-" {
+            proxy.deleteBackward()
+            text = "—"
+        }
         let movedSpace = autoSpace && [".", ",", "?", "!", ";", ":", ")"].contains(text) && before.hasSuffix(" ")
         autoSpace = false
         if movedSpace { proxy.deleteBackward() }
-        if text.count == 1, let ch = text.first, ch.isLetter || ch == "'" {
+        if text.count == 1, let ch = text.first, ch.isLetter || apostrophe {
             proxy.insertText(text)
-            wordTouches.append((text, point, key?.frame))
+            wordTouches.append((typed, point, key?.frame))
             lastCorrection = nil
         } else {
             var ended = false
@@ -573,7 +605,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if repeatCount == 0, let lc = lastCorrection, before.hasSuffix(lc.corrected + lc.suffix) {
             // borrar justo después de una autocorrección la deshace
             for _ in 0..<(lc.corrected.count + lc.suffix.count) { proxy.deleteBackward() }
-            proxy.insertText(lc.original + lc.keep)
+            proxy.insertText(smart(lc.original + lc.keep))
             pendingReject = (lc.original, lc.corrected, before)
             if !lc.keep.isEmpty { noRetroAt = before }
             lastCorrection = nil
@@ -658,7 +690,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let word = currentWord()
         let prevWord = wordBefore(dropping: word.count)
         for _ in 0..<word.count { proxy.deleteBackward() }
-        proxy.insertText(s.text + " ")
+        proxy.insertText(smart(s.text) + " ")
         autoSpace = true
         if let p = prevWord { engine.learnPair(p, s.text) }
         if s.quoted {

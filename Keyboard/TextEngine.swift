@@ -957,7 +957,26 @@ final class TextEngine {
         Store.defaults.set(true, forKey: flag)
     }
 
-    func save() { user.save() }
+    func save() {
+        user.save()
+        // para la lista de la app: palabras tuyas que el vocabulario no tiene (las que te
+        // sugiere por ti) y las que no corrige, con la forma en que las escribes
+        let nuevas = user.counts.filter { w, c in c >= 2 && langs.allSatisfy { $0.lexicon.index[w] == nil } }
+            .keys.map { user.form($0) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Store.defaults.set(nuevas, forKey: Aprendidas.palabrasKey)
+        let noCorregir = rejected.map { user.form($0) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        Store.defaults.set(noCorregir, forKey: Aprendidas.noCorregirKey)
+    }
+
+    /// Olvida lo que has borrado en la lista de la app. Dice si había algo.
+    func applyPendingForgets() -> Bool {
+        let p = Aprendidas.pendientes()
+        for w in p { forget(w) }
+        if !p.isEmpty { save() }
+        return !p.isEmpty
+    }
 
     /// Probabilidad mínima para enseñar emojis del modelo (el más probable tiene que pasarla;
     /// modelo/probar_emojis.py) y para que entren los otros dos (modelo/probar_orden_emojis.py).

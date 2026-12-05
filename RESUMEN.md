@@ -78,6 +78,16 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   tocando fuera; la palabra resaltada y las demás apagadas, `SuggestionBar.focusedIndex`) con «Olvidar «x»» en rojo y una
   papelera. Si no la ha aprendido de ti, un aviso. Los avisos de la barra son una cápsula con icono que entra con un
   muelle y se va sola (`SuggestionBar.showToast`). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
+- **Palabras aprendidas en la app** (`App/AprendidasView.swift`, `Shared/Aprendidas.swift`), como «Sustitución de
+  texto» de Ajustes: lista con buscador, deslizar para borrar y «Editar»; secciones «Palabras nuevas» (las que no
+  están en ningún vocabulario y has escrito 2 veces o más) y «No se corrigen» (`rechazadas`). Solo con datos
+  compartidos. La app no tiene el motor: el teclado deja las listas al guardar (`TextEngine.save`) y lo que borras se
+  apunta en `olvidarPendientes`, que el teclado olvida del todo al aparecer (`applyPendingForgets`).
+- **Comillas y guiones tipográficos**, como el de Apple: «"» → “ (tras espacio, inicio o signo que abre) o ”; «'» →
+  ’ tras letra (apóstrofo, parte de la palabra: don’t) o ‘; «--» → —. Salvo que el campo los quite
+  (`smartQuotesType`/`smartDashesType` = .no) y en direcciones, correos y códigos. Por dentro el teclado lee ’ como '
+  (`before`), así que corrección, deshacer y lo aprendido van igual, y lo que pone lleva ’ (`smart`). Comillas “ ”
+  también en español, como el teclado de Apple en iOS (sin comprobar si pone « » en algún caso).
 - **Emojis**:
   - Sugerencia en la barra tras una palabra (`Emojis.para`), por orden: el emoji que **tú** sueles poner detrás de esa palabra (2 veces o más; se aprende al ponerlo desde la barra o el panel justo tras la palabra: `parejasEmoji`, entra en la copia y se borra al olvidar la palabra), las risas («jaja…», «jeje…», «xd» → 😂) y las **palabras clave oficiales de Unicode en español** (CLDR `annotations/es.xml` → `Resources/emojis_palabras.tsv` con `modelo/generar_palabras_emoji.py`: 1.115 palabras; nombre del emoji > palabra del nombre > solo palabra clave, y esta última solo con los 100 emojis más usados; fuera las 400 palabras más frecuentes salvo con emoji muy usado y las genéricas como «cara»; prueba también sin la «s» o «es» final). Además, la **bandera de un país** escrito en español o inglés («Italia»,
   «Japan» → 🇮🇹 🇯🇵; nombres de una palabra con `Locale`, `porPais`) y, si escribes en inglés

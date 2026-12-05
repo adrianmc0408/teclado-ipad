@@ -22,7 +22,9 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
   Con «Buscar emoji», arriba del panel, se buscan por nombre («pizza», «bandera españa», «beer») y con la IA
   («cumple» → 🎂 🥳, «finde» → 🍻). Al escribir un país sale su bandera y, en inglés, los emojis por su
   nombre («beer» → 🍺).
-- Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti.
+- Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti, o mira y borra todas en la app
+  («Palabras aprendidas»).
+- Comillas y guiones tipográficos como el de Apple («"» → “ ”, «'» → ’, «--» → —).
 - Ajustes en la app: autocorrección, mayúsculas, doble espacio, emojis, sonido y vibración.
 
 ## Instalar

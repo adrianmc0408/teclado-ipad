@@ -47,6 +47,9 @@ struct ContentView: View {
                     }
                 }
                 Section {
+                    if compartido {
+                        NavigationLink("Palabras aprendidas") { AprendidasView() }
+                    }
                     Toggle("Autocorrección", isOn: $correccion)
                     Toggle("Mayúscula al empezar frase", isOn: $mayusculas)
                     Toggle("Punto con doble espacio", isOn: $puntoDoble)
@@ -79,7 +82,7 @@ struct ContentView: View {
                     Label("Mantén pulsada la barra espaciadora (o usa dos dedos) para mover el cursor (despacio, letra a letra; rápido, más lejos)", systemImage: "cursorarrow.motionlines")
                     Label("Mantén pulsada una letra para ver los acentos", systemImage: "character")
                     Label("Borra justo después de una autocorrección para deshacerla", systemImage: "delete.left")
-                    Label("Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti", systemImage: "hand.tap")
+                    Label("Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti (o bórrala en «Palabras aprendidas»)", systemImage: "hand.tap")
                     Label("Toca 🙂 a la izquierda de la barra para los emojis; «ABC» vuelve a las letras y «Buscar emoji», arriba, los busca", systemImage: "face.smiling")
                 }
                 Section("Prueba") {
