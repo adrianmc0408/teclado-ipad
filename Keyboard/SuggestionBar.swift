@@ -230,7 +230,7 @@ final class SuggestionBar: UIView {
                 let it = items[i]
                 b.isHidden = false
                 b.setTitle(it.title, for: .normal)
-                let size: CGFloat = it.emoji ? 25 : (it.action != nil ? 16 : 18)
+                let size: CGFloat = it.emoji ? 25 : (it.action != nil ? 16 : 17)
                 let weight: UIFont.Weight = it.highlighted && it.action == nil && !it.emoji ? .semibold : .regular
                 b.titleLabel?.font = UIFont.systemFont(ofSize: size, weight: weight)
                 b.setTitleColor(theme.barText, for: .normal)

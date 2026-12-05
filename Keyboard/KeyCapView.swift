@@ -62,18 +62,25 @@ final class KeyCapView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Teclado dividido: Apple no tiene en este iPad, así que ahí se quedan las letras de antes.
+    private var split = false
+
     func configure(text: String, flick: String?, symbol: String?, align: LabelAlign,
-                   isLetterLike: Bool, blue: Bool, theme: Theme) {
+                   isLetterLike: Bool, blue: Bool, theme: Theme, split: Bool = false) {
         self.theme = theme
         self.align = align
         self.isBlue = blue
+        self.split = split
         let h = max(bounds.height, 30)
         layer.cornerRadius = min(h * 0.18, 13)
         bigSecondary = flick != nil && (text == "," || text == ".")
+        // tamaños medidos en capturas del teclado completo de iPadOS 26 (tecla de 73,5 pt): la
+        // mayúscula mide 18 pt de alto (SF de 25,2 pt = 0,343 del alto) y «.?123», 14 pt (0,253)
         if isLetterLike {
-            main.font = .systemFont(ofSize: h * (flick != nil ? 0.40 : 0.42), weight: .regular)
+            let r: CGFloat = split ? (flick != nil ? 0.40 : 0.42) : (flick != nil ? 0.343 : 0.36)
+            main.font = .systemFont(ofSize: h * r, weight: .regular)
         } else {
-            main.font = .systemFont(ofSize: h * 0.30, weight: .regular)
+            main.font = .systemFont(ofSize: h * (split ? 0.30 : 0.253), weight: .regular)
         }
         main.text = symbol == nil ? text : nil
         main.textAlignment = align == .bottomLeft ? .left : (align == .bottomRight ? .right : .center)
@@ -156,13 +163,14 @@ final class KeyCapView: UIView {
                 secondary.font = .systemFont(ofSize: h * 0.42, weight: .regular)
                 secondary.frame = b.insetBy(dx: 2, dy: 0)
             } else if !secondary.isHidden {
-                // símbolo gris centrado al 26 % del alto y letra al 69 % (medido en iPadOS 26)
+                // símbolo gris centrado al 26 % del alto y letra al 67,7 % (medido en iPadOS 26;
+                // el centro de la mayúscula cae un 1 % por debajo del de la etiqueta)
                 secondary.font = .systemFont(ofSize: h * (bigSecondary ? 0.40 : 0.205), weight: .regular)
                 let sH = h * (bigSecondary ? 0.44 : 0.30)
                 let sC = h * (bigSecondary ? 0.33 : 0.26)
                 secondary.frame = CGRect(x: 0, y: sC - sH / 2, width: b.width, height: sH)
                 let mH = h * 0.50
-                let mC = h * (bigSecondary ? 0.74 : 0.69)
+                let mC = h * (bigSecondary ? 0.74 : (split ? 0.69 : 0.667))
                 main.frame = CGRect(x: 2, y: mC - mH / 2, width: b.width - 4, height: mH)
             } else {
                 main.frame = b.insetBy(dx: 2, dy: 0)

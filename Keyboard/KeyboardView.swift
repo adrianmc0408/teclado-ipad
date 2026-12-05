@@ -258,7 +258,7 @@ final class KeyboardView: UIView {
         }
         let flick = flicksEnabled ? k.def.flick : nil
         cap.configure(text: text, flick: flick, symbol: symbol, align: align,
-                      isLetterLike: letterLike, blue: blue, theme: theme)
+                      isLetterLike: letterLike, blue: blue, theme: theme, split: splitMode)
     }
 
     // MARK: qué tecla se ha pulsado
