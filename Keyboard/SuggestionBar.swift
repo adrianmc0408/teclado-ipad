@@ -99,18 +99,71 @@ final class SuggestionBar: UIView {
         t.append(NSAttributedString(string: "|", attributes: [.foregroundColor: theme.accent]))
         searchField.attributedText = t
         searchField.lineBreakMode = .byTruncatingHead
-        searchButtons.forEach { $0.removeFromSuperview() }
-        searchButtons = results.prefix(60).map { e in
-            let b = UIButton(type: .custom)
-            b.setTitle(e, for: .normal)
-            b.titleLabel?.font = .systemFont(ofSize: 27)
-            b.addTarget(self, action: #selector(searchPicked(_:)), for: .touchUpInside)
-            searchScroll.addSubview(b)
-            return b
-        }
+        updateSearchResults(Array(results.prefix(60)))
         searchEmpty.text = results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty ? "Sin resultados" : nil
-        searchScroll.setContentOffset(.zero, animated: false)
         apply()
+    }
+
+    private static let searchCell: CGFloat = 46
+
+    /// Dónde va el resultado `i` (centro y tamaño, para poder animarlo con escala).
+    private func searchSlot(_ i: Int) -> (center: CGPoint, size: CGSize) {
+        let w = SuggestionBar.searchCell, h = max(10, bounds.height - 4)
+        return (CGPoint(x: CGFloat(i) * w + w / 2, y: 2 + h / 2), CGSize(width: w, height: h))
+    }
+
+    /// Cambia los resultados con animación, como en el teclado de Apple: los que siguen se
+    /// deslizan a su sitio, los nuevos aparecen creciendo uno tras otro y los que sobran se
+    /// encogen y se van.
+    private func updateSearchResults(_ results: [String]) {
+        var old: [String: UIButton] = [:]
+        for b in searchButtons { if let t = b.title(for: .normal) { old[t] = b } }
+        var next: [UIButton] = []
+        var appeared: [UIButton] = []
+        for e in results {
+            if let b = old.removeValue(forKey: e) {
+                next.append(b)
+            } else {
+                let b = UIButton(type: .custom)
+                b.setTitle(e, for: .normal)
+                b.titleLabel?.font = .systemFont(ofSize: 27)
+                b.addTarget(self, action: #selector(searchPicked(_:)), for: .touchUpInside)
+                let s = searchSlot(next.count)
+                b.bounds = CGRect(origin: .zero, size: s.size)
+                b.center = s.center
+                b.alpha = 0
+                b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
+                searchScroll.addSubview(b)
+                next.append(b)
+                appeared.append(b)
+            }
+        }
+        let gone = Array(old.values)
+        searchButtons = next
+        searchScroll.contentSize = CGSize(width: CGFloat(next.count) * SuggestionBar.searchCell, height: bounds.height)
+        if !gone.isEmpty || !appeared.isEmpty { searchScroll.setContentOffset(.zero, animated: true) }
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+            for b in gone { b.alpha = 0; b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3) }
+        }, completion: { _ in gone.forEach { $0.removeFromSuperview() } })
+        for (i, b) in next.enumerated() {
+            let s = searchSlot(i)
+            if let k = appeared.firstIndex(of: b) {
+                UIView.animate(withDuration: 0.35, delay: 0.05 + Double(min(k, 12)) * 0.025,
+                               usingSpringWithDamping: 0.62, initialSpringVelocity: 0.4,
+                               options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+                    b.alpha = 1
+                    b.transform = .identity
+                })
+            } else {
+                UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0,
+                               options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+                    b.center = s.center
+                    b.bounds = CGRect(origin: .zero, size: s.size)
+                    b.alpha = 1
+                    b.transform = .identity
+                })
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -158,12 +211,16 @@ final class SuggestionBar: UIView {
             searchField.frame = CGRect(x: 10, y: 6, width: fw, height: b.height - 12)
             searchClose.frame = CGRect(x: b.width - 52, y: 0, width: 48, height: b.height)
             searchScroll.frame = CGRect(x: fw + 18, y: 0, width: b.width - fw - 18 - 56, height: b.height)
-            let bw: CGFloat = 46
-            for (i, btn) in searchButtons.enumerated() {
-                btn.frame = CGRect(x: CGFloat(i) * bw, y: 2, width: bw, height: b.height - 4)
+            // los resultados los coloca updateSearchResults (animados); aquí solo si cambia el alto
+            if let f = searchButtons.first, f.bounds.height != searchSlot(0).size.height {
+                for (i, btn) in searchButtons.enumerated() {
+                    let s = searchSlot(i)
+                    btn.bounds = CGRect(origin: .zero, size: s.size)
+                    btn.center = s.center
+                }
             }
             searchEmpty.frame = CGRect(x: 8, y: 0, width: 200, height: b.height)
-            searchScroll.contentSize = CGSize(width: CGFloat(searchButtons.count) * bw, height: b.height)
+            searchScroll.contentSize = CGSize(width: CGFloat(searchButtons.count) * SuggestionBar.searchCell, height: b.height)
             return
         }
         let side: CGFloat = showsPaste || showsEmoji ? 56 : 0
