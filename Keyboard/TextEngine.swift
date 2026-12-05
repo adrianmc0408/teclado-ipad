@@ -971,8 +971,11 @@ final class TextEngine {
     /// frase hace más probables que de costumbre (log p − 0,5 · log p sin contexto, como en la
     /// búsqueda), que son más concretos: «qué asco de lluvia» → 😭 🥵 🌧️ en vez de 😭 😍.
     /// Medido en tuits (modelo/probar_orden_emojis.py): acierta igual (33,4 % frente a 33,2 %).
+    ///
+    /// Con los dos idiomas con emojis, cada uno pesa lo que pesa su idioma y un mismo emoji
+    /// suma lo de los dos.
     func nextEmojis() -> [String] {
-        var cands: [(p: Float, s: Float, e: String)] = []
+        var cands: [String: (p: Float, s: Float)] = [:]
         for l in langs {
             guard let nw = l.nextWord else { continue }
             let end = min(nw.count, l.lexicon.words.count)
@@ -981,11 +984,15 @@ final class TextEngine {
                 let p = nw[i] * l.weight
                 guard p >= TextEngine.emojiFloor else { continue }
                 let prior = l.emojiPrior.map { i < $0.count ? $0[i] : 1 } ?? 1
-                cands.append((p, log(p) - 0.5 * log(prior + 1e-12), l.lexicon.display[i]))
+                let s = log(p) - 0.5 * log(prior + 1e-12)
+                let e = l.lexicon.display[i]
+                let old = cands[e]
+                cands[e] = ((old?.p ?? 0) + p, max(old?.s ?? -.infinity, s))
             }
         }
-        guard let first = cands.max(by: { $0.p < $1.p }), first.p >= TextEngine.emojiThreshold else { return [] }
-        return [first.e] + cands.filter { $0.e != first.e }.sorted { $0.s > $1.s }.prefix(2).map { $0.e }
+        guard let first = cands.max(by: { $0.value.p < $1.value.p }), first.value.p >= TextEngine.emojiThreshold
+        else { return [] }
+        return [first.key] + cands.filter { $0.key != first.key }.sorted { $0.value.s > $1.value.s }.prefix(2).map { $0.key }
     }
 
     /// Busca emojis con el modelo, que no sabe sus nombres pero sí qué emoji va detrás de
@@ -995,8 +1002,12 @@ final class TextEngine {
     /// que conoce; `completion` va en el hilo principal.
     func searchEmojis(_ query: String, completion: @escaping ([String]) -> Void) {
         let toks = Tok.tokenize(query)
-        guard let l = langs.first(where: { $0.code == "es" }), let m = l.lm, !toks.isEmpty,
-              toks.allSatisfy({ l.lexicon.index[$0] != nil }) else {
+        // el idioma con emojis que conoce todas las palabras buscadas, primero el que usas más
+        let l = langs.sorted { $0.weight > $1.weight }.first { l in
+            l.lm != nil && l.lexicon.firstEmojiId < l.lexicon.words.count
+                && toks.allSatisfy { l.lexicon.index[$0] != nil }
+        }
+        guard let l = l, let m = l.lm, !toks.isEmpty else {
             DispatchQueue.main.async { completion([]) }
             return
         }

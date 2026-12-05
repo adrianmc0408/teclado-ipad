@@ -1,7 +1,8 @@
 """Tuits con emojis para que el modelo aprenda a sugerirlos.
 
 Datos: unos ficheros del corpus `pysentimiento/spanish-tweets` de Hugging Face (tuits de 2019,
-casi todos en español), en datos/tuits/*.parquet.
+casi todos en español), en datos/tuits/*.parquet. En inglés (TECLADO_IDIOMA=en), 4 de los 41 de
+`enryu43/twitter100m_tweets` (88 M tuits, casi todos en inglés) en datos_en/tuits/.
 
 1. Limpia cada tuit: fuera retuits, menciones, enlaces y etiquetas (#...).
 2. Se queda con los que están en español (el 85 % de sus palabras en el vocabulario, 3 o más
@@ -12,11 +13,12 @@ casi todos en español), en datos/tuits/*.parquet.
 4. Añade esos emojis al final del vocabulario (datos/vocab_es.tsv; el de antes se guarda
    como vocab_es_sin_emojis.tsv): los ids de las palabras no cambian, así que los corpus
    de antes siguen valiendo.
-5. Escribe datos/tokens_charla_tuits.bin (entra con --corpus charla) y tokens_val_tuits.bin.
+5. Escribe datos/tokens_charla_tuits.bin (entra con --corpus charla; otro nombre con --salida,
+   p. ej. tokens_train_tuits.bin en inglés, que entra sin --corpus) y tokens_val_tuits.bin.
 
 Después: ampliar_vocab_emojis.py y entrenar.py (ver RESUMEN).
 
-Uso:  python preparar_tuits.py [--emojis 400] [--min 300]
+Uso:  python preparar_tuits.py [--emojis 400] [--min 300] [--salida tokens_charla_tuits.bin]
 """
 import argparse
 import glob
@@ -29,13 +31,13 @@ from multiprocessing import Pool
 import numpy as np
 import pyarrow.parquet as pq
 
-from comun import DATOS, EOS, NUM, UNK, VOCAB, read_vocab, tokenize
+from comun import DATOS, EOS, IDIOMA, NUM, UNK, VOCAB, read_vocab, tokenize
 
 URL = re.compile(r"https?://\S+|www\.\S+")
 MENCION = re.compile(r"@\w+")
 ETIQUETA = re.compile(r"#\w+")
 BASE = os.path.dirname(os.path.abspath(__file__))
-SIN = os.path.join(DATOS, "vocab_es_sin_emojis.tsv")
+SIN = os.path.join(DATOS, f"vocab_{IDIOMA}_sin_emojis.tsv")
 
 _stoi = None
 _palabras = None
@@ -117,7 +119,9 @@ def a_ids(args):
 
 def lotes(ficheros, tam=20000):
     for f in ficheros:
-        for b in pq.ParquetFile(f).iter_batches(batch_size=tam, columns=["text"]):
+        pf = pq.ParquetFile(f)
+        col = "text" if "text" in pf.schema_arrow.names else "tweet"
+        for b in pf.iter_batches(batch_size=tam, columns=[col]):
             yield b.column(0).to_pylist()
 
 
@@ -125,6 +129,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--emojis", type=int, default=400)
     ap.add_argument("--min", type=int, default=300)
+    ap.add_argument("--salida", default="tokens_charla_tuits.bin")
     args = ap.parse_args()
     ficheros = sorted(glob.glob(os.path.join(DATOS, "tuits", "*.parquet")))
     print(f"{len(ficheros)} ficheros de tuits", flush=True)
@@ -162,7 +167,7 @@ def main():
         emojis = {e: len(words) + k for k, (e, _) in enumerate(elegidos)}
 
         # 2) todos los tuits a ids
-        tr = open(os.path.join(DATOS, "tokens_charla_tuits.bin"), "wb")
+        tr = open(os.path.join(DATOS, args.salida), "wb")
         va = open(os.path.join(DATOS, "tokens_val_tuits.bin"), "wb")
         total = toks = 0
         for k, (arr, n) in enumerate(pool.imap(a_ids, ((t, emojis) for t in lotes(ficheros)))):

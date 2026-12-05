@@ -98,8 +98,9 @@ final class SuggestionBar: UIView {
 
     /// Búsqueda de emojis, como en el teclado de Apple: el campo «Buscar emoji» a la derecha y
     /// los resultados a la izquierda (se desplazan). Con `query` nil (panel de emojis abierto)
-    /// solo se ve el campo, y tocarlo empieza la búsqueda. `set(_:)` vuelve a las sugerencias.
-    func setSearch(_ query: String?, results: [String]) {
+    /// solo se ve el campo, y tocarlo empieza la búsqueda. Con `results` nil se quedan los que
+    /// había (mientras llegan los nuevos). `set(_:)` vuelve a las sugerencias.
+    func setSearch(_ query: String?, results: [String]?) {
         let wasSearching = searching
         searching = true
         searchActive = query != nil
@@ -115,9 +116,11 @@ final class SuggestionBar: UIView {
         searchCaret.isHidden = !searchActive
         if searchActive { blinkCaret() } else { searchCaret.layer.removeAllAnimations() }
         if !wasSearching { searchButtons.forEach { $0.removeFromSuperview() }; searchButtons = [] }
-        updateSearchResults(Array(results.prefix(60)))
-        searchEmpty.text = results.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
-            ? "Sin resultados" : nil
+        if let results = results {
+            updateSearchResults(Array(results.prefix(60)))
+            searchEmpty.text = results.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+                ? "Sin resultados" : nil
+        }
         apply()
     }
 
@@ -150,7 +153,7 @@ final class SuggestionBar: UIView {
             let new = i < results.count ? results[i] : nil
             if let o = old, let e = new, o.title(for: .normal) == e { next.append(o); continue }
             changed = true
-            let delay = Double(min(i, 24)) * 0.016
+            let delay = Double(min(i, 24)) * 0.008
             if let o = old {
                 UIView.animate(withDuration: 0.14, delay: delay, options: [.beginFromCurrentState], animations: {
                     o.alpha = 0

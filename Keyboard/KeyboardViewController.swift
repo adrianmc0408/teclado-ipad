@@ -869,11 +869,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// campo, y la barra enseña lo buscado y los resultados, como en el iPhone.
     private var emojiQuery: String?
     /// Lo que ha encontrado la IA para una búsqueda (llega un poco después).
-    private var emojiAI: (query: String, found: [String]) = ("", [])
+    private var emojiAI: (query: String, found: [String], done: Bool) = ("", [], false)
+    /// Si la IA tarda, los resultados por palabras salen solos pasado este rato.
+    private var emojiAIWait: DispatchWorkItem?
 
     private func startEmojiSearch() {
         emojiQuery = ""
-        emojiAI = ("", [])
+        emojiAI = ("", [], false)
         emojiPanel?.isHidden = true
         kb.isHidden = false
         if kb.shift == .on { kb.shift = .off }
@@ -904,14 +906,28 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.setSearch(q, results: Emojis.recientes)
             return
         }
-        bar.setSearch(q, results: Emojis.unir([Emojis.buscar(t), emojiAI.query == t ? emojiAI.found : []]))
+        // los resultados cambian una sola vez por búsqueda: se espera a la IA (unas decenas de
+        // milisegundos) para no enseñar primero los de palabras y luego añadir los suyos
+        if emojiAI.query == t && emojiAI.done {
+            bar.setSearch(q, results: Emojis.unir([Emojis.buscar(t), emojiAI.found]))
+            return
+        }
+        bar.setSearch(q, results: nil)      // lo escrito ya, los resultados de antes un momento
         guard emojiAI.query != t else { return }
-        emojiAI = (t, [])
+        emojiAI = (t, [], false)
         engine.searchEmojis(t) { [weak self] found in
-            guard let self = self, self.emojiAI.query == t else { return }
-            self.emojiAI = (t, found)
+            guard let self = self, self.emojiAI.query == t, !self.emojiAI.done else { return }
+            self.emojiAI = (t, found, true)
             if self.emojiQuery?.trimmingCharacters(in: .whitespaces) == t { self.showEmojiSearch() }
         }
+        emojiAIWait?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self = self, self.emojiAI.query == t, !self.emojiAI.done else { return }
+            self.emojiAI.done = true          // sin la IA: solo por palabras
+            if self.emojiQuery?.trimmingCharacters(in: .whitespaces) == t { self.showEmojiSearch() }
+        }
+        emojiAIWait = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
     }
 
     private func insertEmoji(_ e: String) {

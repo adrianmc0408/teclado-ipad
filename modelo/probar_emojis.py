@@ -20,11 +20,14 @@ import sys
 import numpy as np
 import torch
 
-from comun import DATOS, EOS, NUM, UNK, read_vocab, tokenize
+from comun import DATOS, EOS, IDIOMA, NUM, UNK, VOCAB, read_vocab, tokenize
 from entrenar import TecladoLM
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 UMBRALES = (0.02, 0.05, 0.1, 0.2)
+FRASES_EN = ["i miss you so much", "happy birthday", "hahaha", "i love you", "i have an exam tomorrow",
+             "going to the beach", "thank you so much", "good night", "that's disgusting", "i'm dying of laughter",
+             "game day", "let's grab some beers", "i'm so tired", "congratulations", "how are you", "see you tomorrow"]
 FRASES = ["qué ganas de verte", "feliz cumpleaños", "jajajaja", "te quiero mucho", "mañana tengo examen",
           "nos vamos a la playa", "muchas gracias", "buenas noches", "qué asco", "me muero de risa",
           "hoy juega el madrid", "vamos a tomar unas cervezas", "estoy muy cansado", "enhorabuena",
@@ -42,7 +45,7 @@ def main():
     model = TecladoLM(c["vocab"], c["dim"], c["layers"], c["heads"], c["ctx"]).cuda()
     model.load_state_dict(st["model"])
     model.eval()
-    words, display, _ = read_vocab(os.path.join(DATOS, "vocab_es.tsv"))
+    words, display, _ = read_vocab(os.path.join(DATOS, VOCAB))
     e0 = next(i for i in range(c["first_word_id"], len(words)) if not words[i][0].isalpha())
     ctx = c["ctx"]
 
@@ -52,7 +55,8 @@ def main():
             return torch.softmax(model(x).float(), -1)
 
     rng = np.random.default_rng(3)
-    for nombre in ("tokens_val_tuits.bin", "tokens_val_movil.bin"):
+    sin_emojis = "tokens_val_movil.bin" if IDIOMA == "es" else "tokens_val.bin"
+    for nombre in ("tokens_val_tuits.bin", sin_emojis):
         d = np.memmap(os.path.join(DATOS, nombre), dtype=np.uint16, mode="r")
         hay = np.zeros(len(UMBRALES)); acierta = np.zeros(len(UMBRALES))
         emo_pos = top1 = top3 = 0
@@ -86,7 +90,7 @@ def main():
 
     stoi = {w: i for i, w in enumerate(words)}
     print("\nFrases (los 3 emojis más probables tras la frase):")
-    for f in FRASES:
+    for f in (FRASES if IDIOMA == "es" else FRASES_EN):
         ids = [EOS] + [NUM if n == "<num>" else stoi.get(n, UNK) for n, _, _ in tokenize(f, emojis=True)]
         p = probs(torch.tensor([ids[-ctx:]]).cuda())[0, -1]
         pe = p[e0:]

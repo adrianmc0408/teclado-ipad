@@ -17,7 +17,7 @@ import sys
 import numpy as np
 import torch
 
-from comun import DATOS, EOS, read_vocab
+from comun import DATOS, EOS, IDIOMA, VOCAB, read_vocab
 from entrenar import TecladoLM
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +35,7 @@ def main():
     model = TecladoLM(c["vocab"], c["dim"], c["layers"], c["heads"], c["ctx"]).cuda()
     model.load_state_dict(st["model"])
     model.eval()
-    words, display, _ = read_vocab(os.path.join(DATOS, "vocab_es.tsv"))
+    words, display, _ = read_vocab(os.path.join(DATOS, VOCAB))
     e0 = next(i for i in range(c["first_word_id"], len(words)) if not words[i][0].isalpha())
     ctx = c["ctx"]
 
@@ -87,7 +87,10 @@ def main():
     stoi = {w: i for i, w in enumerate(words)}
     from comun import NUM, UNK, tokenize
     print("\nFrases (ahora | 1 probable + 2 por alfa 0.5, suelo 0.002):")
-    for f in ["vamos a tomar unas cervezas", "feliz cumpleaños", "nos vamos a la playa", "qué ganas de verte",
+    frases_en = ["let's grab some beers", "happy birthday", "going to the beach", "i miss you so much",
+                 "game day", "it's so cold", "going to bed", "i love you so much", "i feel sick",
+                 "finally friday", "passed my exam", "this rain is disgusting"]
+    for f in frases_en if IDIOMA == "en" else ["vamos a tomar unas cervezas", "feliz cumpleaños", "nos vamos a la playa", "qué ganas de verte",
               "hoy juega el madrid", "qué frío hace", "me voy a dormir", "te quiero mucho", "estoy malo",
               "por fin viernes", "examen aprobado", "qué asco de lluvia"]:
         ids = [EOS] + [NUM if n == "<num>" else stoi.get(n, UNK) for n, _, _ in tokenize(f, emojis=True)]

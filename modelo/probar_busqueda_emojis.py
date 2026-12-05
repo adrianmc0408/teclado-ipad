@@ -14,7 +14,7 @@ import sys
 
 import torch
 
-from comun import DATOS, EOS, NUM, UNK, read_vocab, tokenize
+from comun import DATOS, EOS, IDIOMA, NUM, UNK, VOCAB, read_vocab, tokenize
 from entrenar import TecladoLM
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +35,7 @@ def main():
     model = TecladoLM(c["vocab"], c["dim"], c["layers"], c["heads"], c["ctx"]).cuda()
     model.load_state_dict(st["model"])
     model.eval()
-    words, display, _ = read_vocab(os.path.join(DATOS, "vocab_es.tsv"))
+    words, display, _ = read_vocab(os.path.join(DATOS, VOCAB))
     e0 = next(i for i in range(c["first_word_id"], len(words)) if not words[i][0].isalpha())
     stoi = {w: i for i, w in enumerate(words)}
 
@@ -45,6 +45,10 @@ def main():
             p = torch.softmax(model(torch.tensor([ids]).cuda()).float(), -1)[0, -1]
         return p[e0:]
 
+    if IDIOMA == "en":
+        BUSQUEDAS[:] = ["pizza", "birthday", "weekend", "hangover", "beach", "cat", "dog", "love", "football",
+                        "money", "party", "sad", "angry", "cold", "hot", "rain", "sun", "coffee", "beer",
+                        "music", "exam", "sleep", "food", "christmas", "heart", "fire", "thanks", "kiss"]
     base = emo([EOS])
     for a in ALFAS:
         print(f"\nALFA {a}:")
