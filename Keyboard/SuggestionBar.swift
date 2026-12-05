@@ -40,7 +40,8 @@ final class SuggestionBar: UIView {
     private let searchText = UILabel()
     private let searchCaret = UIView()
     private let searchClear = UIButton(type: .system)
-    private let searchClose = UIButton(type: .system)
+    /// el botón de cerrar de iOS (la ✕ en un círculo gris de las hojas del sistema)
+    private let searchClose = UIButton(type: .close)
     private let searchScroll = UIScrollView()
     private let searchEmpty = UILabel()
     private var searchButtons: [UIButton] = []
@@ -95,7 +96,6 @@ final class SuggestionBar: UIView {
         searchField.addSubview(searchClear)
         searchField.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(searchFieldTapped)))
         addSubview(searchField)
-        searchClose.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
         searchClose.addTarget(self, action: #selector(searchCloseTapped), for: .touchUpInside)
         addSubview(searchClose)
         searchScroll.showsHorizontalScrollIndicator = false
@@ -215,7 +215,6 @@ final class SuggestionBar: UIView {
         searchField.backgroundColor = theme.barHighlight
         searchIcon.tintColor = theme.secondaryText
         searchClear.tintColor = theme.secondaryText
-        searchClose.tintColor = theme.barText
         searchCaret.backgroundColor = theme.accent
         searchEmpty.textColor = theme.secondaryText
         if searching {
@@ -270,10 +269,10 @@ final class SuggestionBar: UIView {
         if searching {
             // el campo a la derecha (un tercio) con la ✕ de cerrar detrás, los resultados a su izquierda
             let fw = min(400, max(220, b.width * 0.34))
-            let closeW: CGFloat = 44
+            let closeW: CGFloat = 40
             let f = CGRect(x: b.width - closeW - fw - 4, y: 6, width: fw, height: b.height - 12)
             searchField.frame = f
-            searchClose.frame = CGRect(x: b.width - closeW - 2, y: 0, width: closeW, height: b.height)
+            searchClose.frame = CGRect(x: b.width - closeW + 2, y: (b.height - 30) / 2, width: 30, height: 30)
             searchIcon.frame = CGRect(x: 6, y: 0, width: 28, height: f.height)
             searchClear.frame = CGRect(x: fw - 34, y: 0, width: 32, height: f.height)
             let tx: CGFloat = 36, tw = fw - tx - 36

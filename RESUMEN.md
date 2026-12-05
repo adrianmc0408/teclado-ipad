@@ -99,7 +99,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan; al cambiar,
     en cada hueco el de antes se encoge y el nuevo crece, en ola de izquierda a derecha (`updateSearchResults`).
     Tocar uno lo escribe y sigue buscando; borrar sin nada vuelve al panel; la tecla intro es un ✓ azul que vuelve a
-    las letras; la ✕ a la derecha del campo cierra búsqueda y panel. En los campos sin sugerencias (barra escondida)
+    las letras; el botón de cerrar del sistema (`UIButton(type: .close)`, ✕ en círculo gris) a la derecha del campo cierra búsqueda y panel. En los campos sin sugerencias (barra escondida)
     la barra sale mientras el panel o la búsqueda están abiertos (`updateBarVisibility`). Sin descargar nada: (1) por palabras (`Emojis.buscar`), con
     `Resources/emojis_buscar.tsv` (`modelo/generar_busqueda_emoji.py es.xml en.xml`, de CLDR `common/annotations`):
     nombre y palabras clave oficiales de Unicode en español y en inglés de cada emoji, más las de su grupo, que CLDR
