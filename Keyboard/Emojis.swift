@@ -239,9 +239,8 @@ enum Emojis {
         var tabla: [String: [String]] = [:]
         if let url = Bundle(for: TextEngine.self).url(forResource: "emojis_buscar", withExtension: "tsv"),
            let txt = try? String(contentsOf: url, encoding: .utf8) {
-            for l in txt.split(separator: "
-") {
-                let c = l.split(separator: "	", omittingEmptySubsequences: false).map(String.init)
+            for l in txt.split(separator: "\n") {
+                let c = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
                 if c.count >= 6 { tabla[c[0]] = c }
             }
         }
