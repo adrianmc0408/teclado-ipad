@@ -56,6 +56,7 @@ final class KeyboardView: UIView {
         var timer: Timer?
         var accum: CGFloat = 0
         var lastTime: TimeInterval = 0
+        var lastX: CGFloat = 0          // x precisa (subpunto) de la última muestra, para el trackpad
         var speed: CGFloat = 0          // velocidad horizontal suavizada (pt/s), para el trackpad
         var repeats = 0
         init(_ t: UITouch, _ p: CGPoint) {
@@ -337,6 +338,7 @@ final class KeyboardView: UIView {
                 // otro, o levantar uno y seguir con el otro, sin que el trackpad se acabe.
                 f.mode = .trackpad
                 f.lastTime = t.timestamp
+                f.lastX = t.preciseLocation(in: self).x
                 continue
             }
             guard let k = f.key else { f.mode = .consumed; continue }
@@ -405,14 +407,22 @@ final class KeyboardView: UIView {
             switch f.mode {
             case .trackpad:
                 // Solo en horizontal (en vertical un teclado de terceros no puede saber dónde
-                // corta las líneas el campo: ver RESUMEN). Aceleración como la de un ratón: con
-                // el dedo lento, una letra cada 14 pt para afinar; rápido, una cada 2-3 pt para
-                // cruzar el texto. El dedo se puede mover por todo el teclado y fuera de él.
-                let dx = p.x - f.last.x
-                let dt = max(t.timestamp - f.lastTime, 0.004)
-                f.lastTime = t.timestamp
-                f.speed = f.speed * 0.6 + abs(dx) / CGFloat(dt) * 0.4
-                f.accum += dx / KeyboardView.trackpadStep(speed: f.speed)
+                // corta las líneas el campo: ver RESUMEN). Aceleración como la de un ratón, suave:
+                // - todas las muestras del dedo (las intermedias que iOS junta en un evento, hasta
+                //   240 por segundo) y su posición precisa, no redondeada al punto;
+                // - la velocidad se suaviza en el tiempo (constante de 80 ms), no por evento: no
+                //   salta entre eventos y, si el dedo se para, baja sola;
+                // - la ganancia es una curva continua (`trackpadGain`), sin escalones.
+                for s in event?.coalescedTouches(for: t) ?? [t] {
+                    let x = s.preciseLocation(in: self).x
+                    let dx = x - f.lastX
+                    let dt = max(s.timestamp - f.lastTime, 0.001)
+                    f.lastX = x
+                    f.lastTime = s.timestamp
+                    let a = 1 - exp(-CGFloat(dt) / 0.08)
+                    f.speed += (abs(dx) / CGFloat(dt) - f.speed) * a
+                    f.accum += dx * KeyboardView.trackpadGain(speed: f.speed)
+                }
                 let n = Int(f.accum)
                 if n != 0 {
                     delegate?.kbMoveCursor(n)
@@ -577,15 +587,18 @@ final class KeyboardView: UIView {
         f.accum = 0
         f.speed = 0
         f.lastTime = f.touch.timestamp
+        f.lastX = f.touch.preciseLocation(in: self).x
         if let k = f.key { press(k, false) }      // la barra no se queda marcada, como en el de Apple
         for (_, c) in caps { c.setLabelsHidden(true) }
         delegate?.kbTrackpad(active: true)
         delegate?.kbFeedback(2)
     }
 
-    /// Puntos de dedo por letra según la velocidad: 14 pt parado, 7 a 250 pt/s, 3,5 a 750, mínimo 2.
-    static func trackpadStep(speed: CGFloat) -> CGFloat {
-        max(2, min(14, 14 / (1 + speed / 250)))
+    /// Letras por punto de dedo según la velocidad (pt/s), curva continua:
+    /// parado 1/14 (una letra cada 14 pt, para afinar), 200 pt/s → 9 pt, 500 → 5,4 pt,
+    /// 1000 → 3 pt, y desde ~1500 pt/s una letra cada 2 pt.
+    static func trackpadGain(speed: CGFloat) -> CGFloat {
+        min(0.5, 1 / 14 + 0.43 * pow(speed / 1500, 1.2))
     }
 
     private func endTrackpad() {
