@@ -190,7 +190,10 @@ final class TrackpadCursor {
 
     // MARK: maquetación
 
-    private struct Line { var range: NSRange; var last: Bool; var lm: NSLayoutManager; var tc: NSTextContainer; var rect: CGRect; var base: Int }
+    /// `storage` se guarda aquí a propósito: NSLayoutManager no retiene su texto, y si se
+    /// libera, `characterIndex(for:)` devuelve siempre 0 (el cursor iba al principio de la línea).
+    private struct Line { var range: NSRange; var last: Bool; var storage: NSTextStorage; var lm: NSLayoutManager
+                          var tc: NSTextContainer; var rect: CGRect; var base: Int }
 
     private static func isNewline(_ c: unichar) -> Bool { c == 10 || c == 13 || c == 0x2028 || c == 0x2029 }
 
@@ -215,11 +218,11 @@ final class TrackpadCursor {
         lm.enumerateLineFragments(forGlyphRange: lm.glyphRange(for: tc)) { rect, _, _, glyphs, _ in
             var r = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
             r.location += para.location
-            out.append(Line(range: r, last: false, lm: lm, tc: tc, rect: rect, base: para.location))
+            out.append(Line(range: r, last: false, storage: storage, lm: lm, tc: tc, rect: rect, base: para.location))
         }
         if out.isEmpty {
-            out.append(Line(range: NSRange(location: para.location, length: 0), last: true, lm: lm, tc: tc,
-                            rect: .zero, base: para.location))
+            out.append(Line(range: NSRange(location: para.location, length: 0), last: true, storage: storage, lm: lm,
+                            tc: tc, rect: .zero, base: para.location))
         }
         out[out.count - 1].last = true
         return out
