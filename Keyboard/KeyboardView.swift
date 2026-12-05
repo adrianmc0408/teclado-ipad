@@ -58,6 +58,7 @@ final class KeyboardView: UIView {
         var lastTime: TimeInterval = 0
         var lastX: CGFloat = 0          // x precisa (subpunto) de la última muestra, para el trackpad
         var speed: CGFloat = 0          // velocidad horizontal suavizada (pt/s), para el trackpad
+        var vel: CGFloat = 0            // la misma con signo, para la inercia al soltar
         var repeats = 0
         init(_ t: UITouch, _ p: CGPoint) {
             touch = t; start = p; last = p; startTime = t.timestamp
@@ -333,6 +334,9 @@ final class KeyboardView: UIView {
             f.key = resolve(p)
             fingers.append(f)
             if trackpadOn {
+                // un dedo que toca mientras el cursor sigue por inercia lo para (como al
+                // tocar una lista que se desliza) y sigue moviéndolo desde ahí
+                stopMomentum()
                 // Trackpad multitáctil: con el trackpad puesto, cualquier otro dedo también
                 // mueve el cursor. Se puede dejar un dedo quieto en la barra y deslizar con
                 // otro, o levantar uno y seguir con el otro, sin que el trackpad se acabe.
@@ -421,6 +425,7 @@ final class KeyboardView: UIView {
                     f.lastTime = s.timestamp
                     let a = 1 - exp(-CGFloat(dt) / 0.08)
                     f.speed += (abs(dx) / CGFloat(dt) - f.speed) * a
+                    f.vel += (dx / CGFloat(dt) - f.vel) * a
                     f.accum += dx * KeyboardView.trackpadGain(speed: f.speed)
                 }
                 let n = Int(f.accum)
@@ -502,8 +507,14 @@ final class KeyboardView: UIView {
             shiftHeld = false
             if typedWhileShiftHeld && shift == .on { shift = .off }
         }
-        // el trackpad sigue mientras quede algún dedo en él
-        if f.mode == .trackpad, !fingers.contains(where: { $0 !== f && $0.mode == .trackpad }) { endTrackpad() }
+        // el trackpad sigue mientras quede algún dedo en él; al levantar el último con el dedo
+        // en marcha, el cursor sigue por inercia
+        if f.mode == .trackpad, !fingers.contains(where: { $0 !== f && $0.mode == .trackpad }) {
+            // si el dedo se había parado antes de levantarse, la velocidad ya no vale
+            let gap = max(0, f.touch.timestamp - f.lastTime)
+            let v = f.vel * exp(-CGFloat(gap) / 0.08)
+            if doCommit && abs(v) > KeyboardView.momentumMinStart { startMomentum(v) } else { endTrackpad() }
+        }
         if f.mode == .accents { popup?.removeFromSuperview(); popup = nil }
         f.mode = .consumed
         fingers.removeAll { $0 === f }
@@ -586,6 +597,7 @@ final class KeyboardView: UIView {
         trackpadOn = true
         f.accum = 0
         f.speed = 0
+        f.vel = 0
         f.lastTime = f.touch.timestamp
         f.lastX = f.touch.preciseLocation(in: self).x
         if let k = f.key { press(k, false) }      // la barra no se queda marcada, como en el de Apple
@@ -601,7 +613,55 @@ final class KeyboardView: UIView {
         min(0.5, 1 / 14 + 0.43 * pow(speed / 1500, 1.2))
     }
 
+    // MARK: inercia del trackpad, como el scroll de iOS
+
+    /// Al soltar con el dedo en marcha, el cursor sigue un «dedo virtual» que frena como una
+    /// lista de iOS: la velocidad se multiplica por `momentumDecay` cada milisegundo (iOS usa
+    /// 0,998 en listas; aquí 0,996, más corto, porque el cursor tiene que poder pararse donde
+    /// se quiere) y pasa por la misma curva de aceleración, así que al frenar va cada vez más
+    /// fino. Solo con un gesto rápido (más de 450 pt/s): moviendo despacio para afinar no hay
+    /// inercia. Tocar con un dedo la para y sigue el trackpad desde ahí.
+    static let momentumMinStart: CGFloat = 450
+    static let momentumDecay: CGFloat = 0.996
+    private var momentumLink: CADisplayLink?
+    private var momentumV: CGFloat = 0
+    private var momentumAccum: CGFloat = 0
+    private var momentumLast: CFTimeInterval = 0
+
+    private func startMomentum(_ v: CGFloat) {
+        stopMomentum()
+        momentumV = v
+        momentumAccum = 0
+        momentumLast = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(stepMomentum))
+        link.add(to: .main, forMode: .common)
+        momentumLink = link
+    }
+
+    private func stopMomentum() {
+        momentumLink?.invalidate()
+        momentumLink = nil
+    }
+
+    @objc private func stepMomentum() {
+        let now = CACurrentMediaTime()
+        let dt = CGFloat(min(now - momentumLast, 0.05))
+        momentumLast = now
+        momentumV *= pow(KeyboardView.momentumDecay, dt * 1000)
+        momentumAccum += momentumV * dt * KeyboardView.trackpadGain(speed: abs(momentumV))
+        let n = Int(momentumAccum)
+        if n != 0 {
+            delegate?.kbMoveCursor(n)
+            momentumAccum -= CGFloat(n)
+        }
+        if abs(momentumV) < 40 {
+            stopMomentum()
+            if !fingers.contains(where: { $0.mode == .trackpad }) { endTrackpad() }
+        }
+    }
+
     private func endTrackpad() {
+        stopMomentum()
         trackpadOn = false
         for (_, c) in caps { c.setLabelsHidden(false) }
         delegate?.kbTrackpad(active: false)
