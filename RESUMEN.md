@@ -75,7 +75,7 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Espacio y signo tras elegir sugerencia**: la sugerencia pone su espacio detrás; si lo siguiente es un signo (. , ? ! ; : )) el espacio pasa detrás de él («hola ,» → «hola, »), como en el de Apple (`autoSpace`).
 - **Olvidar una palabra aprendida**: mantener pulsada una sugerencia abre bajo ella un menú como los de iOS
   (`BarMenu`: encima de las teclas, porque por arriba está la app; crece desde la palabra con un muelle, se cierra
-  tocando fuera; la palabra resaltada y las demás apagadas, `SuggestionBar.focused`) con «Olvidar «x»» en rojo y una
+  tocando fuera; la palabra resaltada y las demás apagadas, `SuggestionBar.focusedIndex`) con «Olvidar «x»» en rojo y una
   papelera. Si no la ha aprendido de ti, un aviso. Los avisos de la barra son una cápsula con icono que entra con un
   muelle y se va sola (`SuggestionBar.showToast`). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
 - **Emojis**:

@@ -9,7 +9,7 @@ final class SuggestionBar: UIView {
     /// Mantener pulsada una sugerencia (para olvidar una palabra aprendida), con su sitio en la barra.
     var onLongPress: ((Suggestion, CGRect) -> Void)?
     /// La sugerencia con el menú abierto: resaltada y las demás apagadas (nil: todas normales).
-    var focused: Int? { didSet { if oldValue != focused { UIView.animate(withDuration: 0.2) { self.apply() } } } }
+    var focusedIndex: Int? { didSet { if oldValue != focusedIndex { UIView.animate(withDuration: 0.2) { self.apply() } } } }
 
     // aviso que se va solo («más» olvidada): una cápsula con icono en el centro de la barra
     private let toast = UIView()
@@ -229,10 +229,11 @@ final class SuggestionBar: UIView {
                 let it = items[i]
                 b.isHidden = false
                 b.setTitle(it.title, for: .normal)
-                b.titleLabel?.font = it.emoji ? .systemFont(ofSize: 25)
-                    : .systemFont(ofSize: it.action != nil ? 16 : 18, weight: it.highlighted && it.action == nil ? .semibold : .regular)
+                let size: CGFloat = it.emoji ? 25 : (it.action != nil ? 16 : 18)
+                let weight: UIFont.Weight = it.highlighted && it.action == nil && !it.emoji ? .semibold : .regular
+                b.titleLabel?.font = UIFont.systemFont(ofSize: size, weight: weight)
                 b.setTitleColor(theme.barText, for: .normal)
-                b.backgroundColor = it.highlighted || focused == i ? theme.barHighlight : .clear
+                b.backgroundColor = it.highlighted || focusedIndex == i ? theme.barHighlight : .clear
                 // la copia de seguridad: cápsula con icono, como un botón de iOS
                 if let a = it.action {
                     let sym = a == .export ? "doc.on.doc" : "arrow.down.doc"
@@ -245,14 +246,14 @@ final class SuggestionBar: UIView {
                     b.imageEdgeInsets = .zero
                     b.titleEdgeInsets = .zero
                 }
-                b.alpha = content * (focused == nil || focused == i ? 1 : 0.3)
+                b.alpha = content * (focusedIndex == nil || focusedIndex == i ? 1 : 0.3)
             } else {
                 b.isHidden = true
             }
         }
         for v in separators {
             v.backgroundColor = theme.barSeparator
-            v.alpha = content * (focused == nil ? 1 : 0)
+            v.alpha = content * (focusedIndex == nil ? 1 : 0)
         }
         pasteButton.alpha = content
         emojiButton.alpha = content

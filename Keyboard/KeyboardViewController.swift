@@ -766,11 +766,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         menu.onClose = { [weak self] in
             guard let self = self else { return }
             self.barMenu = nil
-            self.bar.focused = nil
+            self.bar.focusedIndex = nil
             self.refreshSuggestions()
         }
         barMenu = menu
-        bar.focused = bar.index(at: r)
+        bar.focusedIndex = bar.index(at: r)
     }
 
     // MARK: panel de emojis

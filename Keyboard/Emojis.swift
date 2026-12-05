@@ -239,7 +239,7 @@ enum Emojis {
         var tabla: [String: [String]] = [:]
         if let url = Bundle(for: TextEngine.self).url(forResource: "emojis_buscar", withExtension: "tsv"),
            let txt = try? String(contentsOf: url, encoding: .utf8) {
-            for l in txt.split(separator: "\n") {
+            for l in txt.split(whereSeparator: \.isNewline) {
                 let c = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
                 if c.count >= 6 { tabla[c[0]] = c }
             }
@@ -350,17 +350,21 @@ enum Emojis {
         guard !qs.isEmpty, qs.joined().count >= 2 else { return [] }
         if qs.count > 1 { qs = qs.filter { !vacias.contains($0) } }
         guard !qs.isEmpty else { return [] }
-        let recientes = Dictionary(Emojis.recientes.prefix(30).enumerated().map { (item($0.1)?.base ?? $0.1, $0.0) },
-                                   uniquingKeysWith: { a, _ in a })
+        var recientes: [String: Int] = [:]
+        for (i, r) in Emojis.recientes.prefix(30).enumerated() {
+            let b = item(r)?.base ?? r
+            if recientes[b] == nil { recientes[b] = i }
+        }
         var res: [(p: Double, n: Int, base: String)] = []
         for (n, e) in indice.enumerated() {
             var total = 0.0
             for t in qs {
                 var p = puntos(t, e)
                 if p == 0, t.count > 3 {     // plural: «animales» → animal, «perros» → perro
-                    for s in [t.hasSuffix("es") ? String(t.dropLast(2)) : nil, t.hasSuffix("s") ? String(t.dropLast()) : nil] {
-                        if let s = s, p == 0 { p = max(0, puntos(s, e) - 1) }
-                    }
+                    var singulares: [String] = []
+                    if t.hasSuffix("es") { singulares.append(String(t.dropLast(2))) }
+                    if t.hasSuffix("s") { singulares.append(String(t.dropLast())) }
+                    for s in singulares where p == 0 { p = max(0, puntos(s, e) - 1) }
                 }
                 if p == 0 { total = 0; break }
                 total += p
@@ -371,7 +375,8 @@ enum Emojis {
             if let r = recientes[e.base] { total += 2 * (1 - Double(r) / 30) }  // de tus recientes
             res.append((total, n, e.base))
         }
-        return res.sorted { $0.p != $1.p ? $0.p > $1.p : $0.n < $1.n }.prefix(80).map { conTono($0.base) }
+        res.sort { a, b in a.p != b.p ? a.p > b.p : a.n < b.n }
+        return res.prefix(80).map { conTono($0.base) }
     }
 
     /// Une listas por orden, sin repetir (👍 y 👍🏽 son el mismo) y con tu tono.
