@@ -9,6 +9,7 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbEnter()
     func kbDismiss()
     func kbMoveCursor(_ offset: Int)
+    func kbEmojiKey()                        // la tecla del globo hecha tecla de emojis (ver showsGlobe)
     func kbTrackpad(active: Bool)
     func kbModeChanged(split: Bool)
     func kbMorphHeight(_ progress: CGFloat)
@@ -30,6 +31,8 @@ final class KeyboardView: UIView {
     var theme = Theme(dark: false) { didSet { refreshLabels() } }
     var enterLabel = "" { didSet { if oldValue != enterLabel { refreshLabels() } } }
     var enterBlue = false { didSet { if oldValue != enterBlue { refreshLabels() } } }
+    /// Sin otros teclados instalados iOS no pide el globo (`needsInputModeSwitchKey`): en su
+    /// sitio va una tecla de emojis, y el botón de emojis de la barra se quita.
     var showsGlobe = true { didSet { refreshLabels() } }
     /// Alto de la barra de sugerencias encima (0 si está oculta): hasta ahí puede subir la
     /// ventanita de acentos.
@@ -211,7 +214,6 @@ final class KeyboardView: UIView {
             cap.setLabelsHidden(trackpadOn)
             if case .globe = k.def.kind {
                 globeButton.frame = k.frame
-                cap.isHidden = !showsGlobe
                 globeButton.isHidden = !showsGlobe
             }
         }
@@ -238,7 +240,7 @@ final class KeyboardView: UIView {
             symbol = shift == .locked ? "capslock.fill" : "capslock"
         case .delete: symbol = "delete.left"
         case .tab: symbol = "arrow.right.to.line"
-        case .globe: symbol = "globe"
+        case .globe: symbol = showsGlobe ? "globe" : "face.smiling"
         case .dismiss: symbol = "keyboard.chevron.compact.down"
         case .splitToggle: symbol = splitMode ? "rectangle" : "rectangle.split.2x1"
         case .enter:
@@ -534,6 +536,7 @@ final class KeyboardView: UIView {
             case .space: delegate?.kbSpace()
             case .enter: delegate?.kbEnter()
             case .dismiss: delegate?.kbDismiss()
+            case .globe: if !showsGlobe { delegate?.kbEmojiKey() }
             case .tab: delegate?.kbInsert("\t", at: nil, key: nil)
             case .splitToggle:
                 // misma animación que con los dedos, pero sola

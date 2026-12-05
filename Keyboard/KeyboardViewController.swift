@@ -179,6 +179,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.overrideUserInterfaceStyle = .unspecified
         }
         kb.showsGlobe = needsInputModeSwitchKey
+        bar.showsEmoji = needsInputModeSwitchKey     // si no, los emojis van en la tecla del globo
         adaptToField()
         let (label, blue): (String, Bool) = {
             switch self.proxy.returnKeyType ?? .default {
@@ -591,6 +592,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func kbDismiss() { dismissKeyboard() }
+    func kbEmojiKey() { toggleEmojiPanel() }
 
     func kbMoveCursor(_ offset: Int) { proxy.adjustTextPosition(byCharacterOffset: offset) }
 
