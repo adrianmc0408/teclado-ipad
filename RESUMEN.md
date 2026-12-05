@@ -95,7 +95,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan; al cambiar,
     en cada hueco el de antes se encoge y el nuevo crece, en ola de izquierda a derecha (`updateSearchResults`).
     Tocar uno lo escribe y sigue buscando; borrar sin nada vuelve al panel; la tecla intro es un ✓ azul que vuelve a
-    las letras. Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
+    las letras; la ✕ a la derecha del campo cierra búsqueda y panel. En los campos sin sugerencias (barra escondida)
+    la barra sale mientras el panel o la búsqueda están abiertos (`updateBarVisibility`). Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
     al revés (1.215 de los 1.923 emojis tienen alguna), el nombre de Unicode en inglés que da el iPad
     (`applyingTransform(.toUnicodeName)`: «pizza», «beer») y en las banderas el país con `Locale` («españa»,
     «spain»); cada palabra buscada vale como principio de una del emoji y salen los que encajan con más. (2) Con la

@@ -22,6 +22,8 @@ final class SuggestionBar: UIView {
     var onSearchPick: ((String) -> Void)?
     var onSearchStart: (() -> Void)?
     var onSearchClear: (() -> Void)?
+    /// La ✕ de fuera del campo: deja los emojis y vuelve al teclado.
+    var onSearchClose: (() -> Void)?
     private(set) var searching = false
     /// Escribiendo en la búsqueda. Si no (panel de emojis abierto), solo se ve el campo.
     private var searchActive = false
@@ -31,6 +33,7 @@ final class SuggestionBar: UIView {
     private let searchText = UILabel()
     private let searchCaret = UIView()
     private let searchClear = UIButton(type: .system)
+    private let searchClose = UIButton(type: .system)
     private let searchScroll = UIScrollView()
     private let searchEmpty = UILabel()
     private var searchButtons: [UIButton] = []
@@ -88,6 +91,9 @@ final class SuggestionBar: UIView {
         searchField.addSubview(searchClear)
         searchField.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(searchFieldTapped)))
         addSubview(searchField)
+        searchClose.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+        searchClose.addTarget(self, action: #selector(searchCloseTapped), for: .touchUpInside)
+        addSubview(searchClose)
         searchScroll.showsHorizontalScrollIndicator = false
         searchScroll.delaysContentTouches = false
         addSubview(searchScroll)
@@ -193,10 +199,11 @@ final class SuggestionBar: UIView {
     }
 
     private func apply() {
-        for v in [searchField, searchScroll] as [UIView] { v.isHidden = !searching }
+        for v in [searchField, searchScroll, searchClose] as [UIView] { v.isHidden = !searching }
         searchField.backgroundColor = theme.barHighlight
         searchIcon.tintColor = theme.secondaryText
         searchClear.tintColor = theme.secondaryText
+        searchClose.tintColor = theme.barText
         searchCaret.backgroundColor = theme.accent
         searchEmpty.textColor = theme.secondaryText
         if searching {
@@ -227,10 +234,12 @@ final class SuggestionBar: UIView {
         super.layoutSubviews()
         let b = bounds
         if searching {
-            // el campo a la derecha (un tercio), los resultados a su izquierda
+            // el campo a la derecha (un tercio) con la ✕ de cerrar detrás, los resultados a su izquierda
             let fw = min(400, max(220, b.width * 0.34))
-            let f = CGRect(x: b.width - fw - 8, y: 6, width: fw, height: b.height - 12)
+            let closeW: CGFloat = 44
+            let f = CGRect(x: b.width - closeW - fw - 4, y: 6, width: fw, height: b.height - 12)
             searchField.frame = f
+            searchClose.frame = CGRect(x: b.width - closeW - 2, y: 0, width: closeW, height: b.height)
             searchIcon.frame = CGRect(x: 6, y: 0, width: 28, height: f.height)
             searchClear.frame = CGRect(x: fw - 34, y: 0, width: 32, height: f.height)
             let tx: CGFloat = 36, tw = fw - tx - 36
@@ -294,6 +303,8 @@ final class SuggestionBar: UIView {
     }
 
     @objc private func searchClearTapped() { onSearchClear?() }
+
+    @objc private func searchCloseTapped() { onSearchClose?() }
 
     @objc private func searchFieldTapped() {
         if !searchActive { onSearchStart?() }

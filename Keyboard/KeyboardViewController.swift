@@ -81,6 +81,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.emojiQuery = ""
             self.showEmojiSearch()
         }
+        bar.onSearchClose = { [weak self] in self?.closeEmojis() }
         bar.onLongPress = { [weak self] s in self?.offerForget(s) }
         // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
         DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀"); Emojis.prepararBusqueda() }
@@ -862,6 +863,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.isHidden = true
         bar.setSearch(nil, results: [])
         updateBarVisibility()
+    }
+
+    /// La ✕ junto a «Buscar emoji»: fuera la búsqueda y el panel, vuelve el teclado.
+    private func closeEmojis() {
+        if emojiQuery != nil { endEmojiSearch(backToPanel: false) } else { hideEmojiPanel() }
     }
 
     private func hideEmojiPanel() {
