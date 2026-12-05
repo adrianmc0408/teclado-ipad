@@ -42,7 +42,7 @@ final class SuggestionBar: UIView {
     private let searchClear = UIButton(type: .system)
     /// el botón de cerrar de iOS (la ✕ en un círculo gris de las hojas del sistema)
     private let searchClose = UIButton(type: .close)
-    private let searchScroll = UIScrollView()
+    private let searchScroll = ScrollConBotones()
     private let searchEmpty = UILabel()
     private var searchButtons: [UIButton] = []
     var theme = Theme(dark: false) { didSet { apply() } }
@@ -100,6 +100,8 @@ final class SuggestionBar: UIView {
         addSubview(searchClose)
         searchScroll.showsHorizontalScrollIndicator = false
         searchScroll.delaysContentTouches = false
+        searchScroll.canCancelContentTouches = true
+        searchScroll.alwaysBounceHorizontal = true
         addSubview(searchScroll)
         searchEmpty.font = .systemFont(ofSize: 15)
         searchScroll.addSubview(searchEmpty)
@@ -398,4 +400,11 @@ final class SuggestionBar: UIView {
         guard g.state == .began, let b = g.view, b.tag < items.count else { return }
         onLongPress?(items[b.tag], b.frame)
     }
+}
+
+/// Lista de resultados de la búsqueda de emojis. Por defecto UIScrollView no le quita el toque a un
+/// botón (UIControl), y como casi toda la lista son botones no había forma de desplazarla: así, en
+/// cuanto el dedo arrastra, la lista se desplaza y el emoji no se pone; un toque sin mover lo pone.
+private final class ScrollConBotones: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
 }

@@ -106,7 +106,9 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     el 🙂, `showFieldInfo`; se quitó el 5 dic 2026: sin otros teclados no había 🙂 en la barra.)
   - **Buscar emojis**, como en el teclado de Apple: con el panel abierto, la barra enseña el campo «Buscar emoji» a
     la derecha; al tocarlo vuelven las letras, que escriben en la búsqueda (no en el campo), con cursor parpadeante y
-    ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan; al cambiar,
+    ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan (`ScrollConBotones`:
+    `touchesShouldCancel(in:)` devuelve true, porque por defecto UIScrollView no le quita el toque a un botón y la
+    lista, toda de botones, no se movía); al cambiar,
     en cada hueco el de antes se encoge y el nuevo crece, en ola de izquierda a derecha (`updateSearchResults`).
     Tocar uno lo escribe y sigue buscando; borrar sin nada vuelve al panel; la tecla intro es un ✓ azul que vuelve a
     las letras; el botón de cerrar del sistema (`UIButton(type: .close)`, ✕ en círculo gris) a la derecha del campo cierra búsqueda y panel. En los campos sin sugerencias (barra escondida)
