@@ -9,7 +9,6 @@ protocol KeyboardViewDelegate: AnyObject {
     func kbEnter()
     func kbDismiss()
     func kbMoveCursor(_ offset: Int)
-    func kbMoveCursorLines(_ lines: Int)     // trackpad en vertical: arriba (<0) o abajo (>0)
     func kbTrackpad(active: Bool)
     func kbModeChanged(split: Bool)
     func kbMorphHeight(_ progress: CGFloat)
@@ -56,8 +55,8 @@ final class KeyboardView: UIView {
         var mode: Mode = .tap
         var timer: Timer?
         var accum: CGFloat = 0
-        var accumY: CGFloat = 0
-        var linesSent = 0
+        var lastTime: TimeInterval = 0
+        var speed: CGFloat = 0          // velocidad horizontal suavizada (pt/s), para el trackpad
         var repeats = 0
         init(_ t: UITouch, _ p: CGPoint) {
             touch = t; start = p; last = p; startTime = t.timestamp
@@ -398,22 +397,19 @@ final class KeyboardView: UIView {
             defer { f.last = p }
             switch f.mode {
             case .trackpad:
-                // como en el de Apple, el dedo se mueve por todo el teclado (y fuera de él) y el
-                // cursor le sigue en las dos direcciones. Pasos medidos en el de Apple (Hex,
-                // anomalyco/hex#2192): una línea cada 15,5 pt, la primera a la mitad (8 pt), y
-                // una letra cada 6-7,5 pt
-                f.accumY += p.y - f.last.y
-                let lines = Int((f.accumY / 15.5).rounded())
-                if lines != f.linesSent {
-                    delegate?.kbMoveCursorLines(lines - f.linesSent)
-                    f.linesSent = lines
-                }
-                f.accum += p.x - f.last.x
-                let step: CGFloat = 7
-                let n = Int(f.accum / step)
+                // Solo en horizontal (en vertical un teclado de terceros no puede saber dónde
+                // corta las líneas el campo: ver RESUMEN). Aceleración como la de un ratón: con
+                // el dedo lento, una letra cada 14 pt para afinar; rápido, una cada 2-3 pt para
+                // cruzar el texto. El dedo se puede mover por todo el teclado y fuera de él.
+                let dx = p.x - f.last.x
+                let dt = max(t.timestamp - f.lastTime, 0.004)
+                f.lastTime = t.timestamp
+                f.speed = f.speed * 0.6 + abs(dx) / CGFloat(dt) * 0.4
+                f.accum += dx / KeyboardView.trackpadStep(speed: f.speed)
+                let n = Int(f.accum)
                 if n != 0 {
                     delegate?.kbMoveCursor(n)
-                    f.accum -= CGFloat(n) * step
+                    f.accum -= CGFloat(n)
                 }
             case .accents:
                 if let pop = popup { pop.select(pop.index(forX: p.x)) }
@@ -432,7 +428,11 @@ final class KeyboardView: UIView {
                     break
                 }
                 if flicksEnabled, k.def.flick != nil, !k.ghost {
-                    let flicked = dy > rowH * 0.32 && dy > abs(dx)
+                    // Al escribir rápido el dedo resbala hacia abajo al levantarse y salían
+                    // números sin querer: hace falta medio alto de fila hacia abajo y que sea
+                    // claramente vertical; una vez activado, se mantiene hasta 0,35
+                    let need = rowH * (f.mode == .flick ? 0.35 : 0.5)
+                    let flicked = dy > need && dy > abs(dx) * 1.5
                     if flicked != (f.mode == .flick) {
                         f.mode = flicked ? .flick : .tap
                         if flicked { f.timer?.invalidate() }
@@ -567,12 +567,17 @@ final class KeyboardView: UIView {
         f.mode = .trackpad
         trackpadOn = true
         f.accum = 0
-        f.accumY = 0
-        f.linesSent = 0
+        f.speed = 0
+        f.lastTime = f.touch.timestamp
         if let k = f.key { press(k, false) }      // la barra no se queda marcada, como en el de Apple
         for (_, c) in caps { c.setLabelsHidden(true) }
         delegate?.kbTrackpad(active: true)
         delegate?.kbFeedback(2)
+    }
+
+    /// Puntos de dedo por letra según la velocidad: 14 pt parado, 7 a 250 pt/s, 3,5 a 750, mínimo 2.
+    static func trackpadStep(speed: CGFloat) -> CGFloat {
+        max(2, min(14, 14 / (1 + speed / 250)))
     }
 
     private func endTrackpad() {

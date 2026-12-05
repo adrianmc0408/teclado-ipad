@@ -148,7 +148,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         updateAppearance()
-        if kbTrackpadActive { trackpad.hostUpdated() }
         if !kbTrackpadActive {
             updateShift()
             refreshSuggestions()
@@ -157,7 +156,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
-        if kbTrackpadActive { trackpad.hostUpdated() }
         if !kbTrackpadActive { wordTouches = []; refreshSuggestions() }
     }
 
@@ -594,20 +592,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func kbDismiss() { dismissKeyboard() }
 
-    func kbMoveCursor(_ offset: Int) { trackpad.moveChars(offset) }
-    func kbMoveCursorLines(_ n: Int) { trackpad.moveLines(n) }
-
-    /// Ver TrackpadCursor. Ancho del campo estimado: el texto de Notas en un iPad, en
-    /// horizontal con la barra lateral y en vertical, ocupa ~740 pt; en campos más estrechos
-    /// (WhatsApp) los mensajes suelen ser de una o dos líneas.
-    private lazy var trackpad = TrackpadCursor(
-        proxy: { [unowned self] in self.textDocumentProxy },
-        fieldWidth: { [unowned self] in min(self.view.bounds.width - 80, 740) })
+    func kbMoveCursor(_ offset: Int) { proxy.adjustTextPosition(byCharacterOffset: offset) }
 
     private var kbTrackpadActive = false
     func kbTrackpad(active: Bool) {
         kbTrackpadActive = active
-        if active { trackpad.begin() } else { trackpad.end() }
         UIView.animate(withDuration: 0.15) { self.bar.alpha = active ? 0.4 : 1 }
         if !active {
             wordTouches = []
