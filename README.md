@@ -19,7 +19,7 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
   la barra, y sugeridos: los que sueles poner tú, los que el modelo predice por la frase entera («te quiero
   mucho» → ❤️) y los de las palabras clave de Unicode («gracias» → 🙏). Como en el iPhone, los tuyos y
   los de palabras clave solo salen en los campos donde usas emojis (en WhatsApp sí, en Mail no).
-  Con la lupa del panel se buscan por nombre («pizza», «bandera españa», «beer») y con la IA
+  Con «Buscar emoji», arriba del panel, se buscan por nombre («pizza», «bandera españa», «beer») y con la IA
   («cumple» → 🎂 🥳, «finde» → 🍻). Al escribir un país sale su bandera y, en inglés, los emojis por su
   nombre («beer» → 🍺).
 - Mantén pulsada una sugerencia para olvidar una palabra que aprendió de ti.

@@ -75,7 +75,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         bar.onEmoji = { [weak self] in self?.toggleEmojiPanel() }
         bar.onEmojiLongPress = { [weak self] in self?.showFieldInfo() }
         bar.onSearchPick = { [weak self] e in self?.insertEmoji(e) }
-        bar.onSearchClose = { [weak self] in self?.endEmojiSearch(backToPanel: true) }
+        bar.onSearchStart = { [weak self] in self?.startEmojiSearch() }
+        bar.onSearchClear = { [weak self] in
+            guard let self = self, self.emojiQuery != nil else { return }
+            self.emojiQuery = ""
+            self.showEmojiSearch()
+        }
         bar.onLongPress = { [weak self] s in self?.offerForget(s) }
         // la lista de emojis (y qué sabe dibujar el iPad) se lee ya, fuera del hilo principal
         DispatchQueue.global(qos: .utility).async { _ = Emojis.item("😀"); Emojis.prepararBusqueda() }
@@ -326,6 +331,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private func refreshSuggestionsNow() {
         if emojiQuery != nil { showEmojiSearch(); return }
+        // con el panel de emojis abierto, la barra solo enseña el campo «Buscar emoji»
+        if let p = emojiPanel, !p.isHidden { bar.setSearch(nil, results: []); return }
         let word = currentWord()
         // el contexto se pone siempre: de él salen las zonas dinámicas
         engine.setContext(String(before.dropLast(word.count)))
@@ -840,12 +847,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             p.onInsert = { [weak self] e in self?.insertEmoji(e) }
             p.onDelete = { [weak self] in self?.emojiDelete() }
             p.onClose = { [weak self] in self?.hideEmojiPanel() }
-            p.onSearch = { [weak self] in self?.startEmojiSearch() }
             emojiPanel = p
         }
         p.reload()
         p.isHidden = false
         kb.isHidden = true
+        bar.setSearch(nil, results: [])
     }
 
     private func hideEmojiPanel() {
@@ -870,6 +877,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         emojiPanel?.isHidden = true
         kb.isHidden = false
         if kb.shift == .on { kb.shift = .off }
+        kb.enterLabel = "✓"     // como en Apple: acaba la búsqueda
+        kb.enterBlue = true
         showEmojiSearch()
     }
 
@@ -877,6 +886,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         guard emojiQuery != nil else { return }
         emojiQuery = nil
         bar.set([])
+        updateAppearance()      // la tecla intro vuelve a ser la del campo
         if backToPanel {
             showEmojiPanel()
         } else {

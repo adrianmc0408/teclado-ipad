@@ -90,9 +90,12 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     clave y los tuyos salen si llevas 2 o más en esa huella, si la tecla de intro es «Enviar» o si ya hay un emoji en
     el texto (`emojisHere`); los del modelo, siempre. Mantener pulsado 🙂 enseña la huella y si salen emojis
     (`showFieldInfo`; con acceso completo lo copia).
-  - **Buscar emojis**: la lupa del panel. Las letras escriben en la búsqueda (no en el campo) y la barra enseña lo
-    buscado y los resultados (se desplazan y cambian animados, como en el de Apple: `updateSearchResults`; tocar uno lo escribe y sigue buscando; ✕ o borrar sin nada vuelven al
-    panel, intro a las letras). Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
+  - **Buscar emojis**, como en el teclado de Apple: con el panel abierto, la barra enseña el campo «Buscar emoji» a
+    la derecha; al tocarlo vuelven las letras, que escriben en la búsqueda (no en el campo), con cursor parpadeante y
+    ⓧ para borrarla. Los resultados van a la izquierda (sin nada escrito, los recientes) y se desplazan; al cambiar,
+    en cada hueco el de antes se encoge y el nuevo crece, en ola de izquierda a derecha (`updateSearchResults`).
+    Tocar uno lo escribe y sigue buscando; borrar sin nada vuelve al panel; la tecla intro es un ✓ azul que vuelve a
+    las letras. Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
     al revés (1.215 de los 1.923 emojis tienen alguna), el nombre de Unicode en inglés que da el iPad
     (`applyingTransform(.toUnicodeName)`: «pizza», «beer») y en las banderas el país con `Locale` («españa»,
     «spain»); cada palabra buscada vale como principio de una del emoji y salen los que encajan con más. (2) Con la

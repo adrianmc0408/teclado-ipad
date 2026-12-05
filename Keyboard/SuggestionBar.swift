@@ -17,12 +17,20 @@ final class SuggestionBar: UIView {
     private let emojiButton = UIButton(type: .system)
     private var items: [Suggestion] = []
 
-    // búsqueda de emojis: la barra enseña lo buscado y los resultados
+    // búsqueda de emojis, como en el teclado de Apple: el campo «Buscar emoji» a la derecha y
+    // los resultados a la izquierda
     var onSearchPick: ((String) -> Void)?
-    var onSearchClose: (() -> Void)?
+    var onSearchStart: (() -> Void)?
+    var onSearchClear: (() -> Void)?
     private(set) var searching = false
-    private let searchField = UILabel()
-    private let searchClose = UIButton(type: .system)
+    /// Escribiendo en la búsqueda. Si no (panel de emojis abierto), solo se ve el campo.
+    private var searchActive = false
+    private var searchQuery = ""
+    private let searchField = UIView()
+    private let searchIcon = UIImageView()
+    private let searchText = UILabel()
+    private let searchCaret = UIView()
+    private let searchClear = UIButton(type: .system)
     private let searchScroll = UIScrollView()
     private let searchEmpty = UILabel()
     private var searchButtons: [UIButton] = []
@@ -65,14 +73,21 @@ final class SuggestionBar: UIView {
         elp.minimumPressDuration = 0.6
         emojiButton.addGestureRecognizer(elp)
         addSubview(emojiButton)
-        searchField.layer.cornerRadius = 9
+        searchField.layer.cornerRadius = 10
         searchField.layer.cornerCurve = .continuous
-        searchField.clipsToBounds = true
-        searchField.font = .systemFont(ofSize: 17)
+        searchIcon.image = UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16))
+        searchIcon.contentMode = .center
+        searchField.addSubview(searchIcon)
+        searchText.font = .systemFont(ofSize: 17)
+        searchText.lineBreakMode = .byTruncatingHead
+        searchField.addSubview(searchText)
+        searchCaret.layer.cornerRadius = 1
+        searchField.addSubview(searchCaret)
+        searchClear.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15)), for: .normal)
+        searchClear.addTarget(self, action: #selector(searchClearTapped), for: .touchUpInside)
+        searchField.addSubview(searchClear)
+        searchField.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(searchFieldTapped)))
         addSubview(searchField)
-        searchClose.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: cfg), for: .normal)
-        searchClose.addTarget(self, action: #selector(searchCloseTapped), for: .touchUpInside)
-        addSubview(searchClose)
         searchScroll.showsHorizontalScrollIndicator = false
         searchScroll.delaysContentTouches = false
         addSubview(searchScroll)
@@ -81,27 +96,39 @@ final class SuggestionBar: UIView {
         apply()
     }
 
-    /// Modo búsqueda de emojis: lo que se busca a la izquierda y los resultados al lado (se
-    /// desplazan). `set(_:)` vuelve a las sugerencias.
-    func setSearch(_ query: String, results: [String]) {
+    /// Búsqueda de emojis, como en el teclado de Apple: el campo «Buscar emoji» a la derecha y
+    /// los resultados a la izquierda (se desplazan). Con `query` nil (panel de emojis abierto)
+    /// solo se ve el campo, y tocarlo empieza la búsqueda. `set(_:)` vuelve a las sugerencias.
+    func setSearch(_ query: String?, results: [String]) {
+        let wasSearching = searching
         searching = true
-        let t = NSMutableAttributedString()
-        let lupa = NSTextAttachment()
-        lupa.image = UIImage(systemName: "magnifyingglass")?.withTintColor(theme.secondaryText, renderingMode: .alwaysOriginal)
-        t.append(NSAttributedString(string: "  "))
-        t.append(NSAttributedString(attachment: lupa))
-        t.append(NSAttributedString(string: " "))
-        if query.isEmpty {
-            t.append(NSAttributedString(string: "Buscar emoji", attributes: [.foregroundColor: theme.secondaryText]))
+        searchActive = query != nil
+        searchQuery = query ?? ""
+        if searchQuery.isEmpty {
+            searchText.text = "Buscar emoji"
+            searchText.textColor = theme.secondaryText
         } else {
-            t.append(NSAttributedString(string: query, attributes: [.foregroundColor: theme.barText]))
+            searchText.text = searchQuery
+            searchText.textColor = theme.barText
         }
-        t.append(NSAttributedString(string: "|", attributes: [.foregroundColor: theme.accent]))
-        searchField.attributedText = t
-        searchField.lineBreakMode = .byTruncatingHead
+        searchClear.isHidden = searchQuery.isEmpty
+        searchCaret.isHidden = !searchActive
+        if searchActive { blinkCaret() } else { searchCaret.layer.removeAllAnimations() }
+        if !wasSearching { searchButtons.forEach { $0.removeFromSuperview() }; searchButtons = [] }
         updateSearchResults(Array(results.prefix(60)))
-        searchEmpty.text = results.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty ? "Sin resultados" : nil
+        searchEmpty.text = results.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+            ? "Sin resultados" : nil
         apply()
+    }
+
+    private func blinkCaret() {
+        guard searchCaret.layer.animation(forKey: "parpadeo") == nil else { return }
+        let a = CAKeyframeAnimation(keyPath: "opacity")
+        a.values = [1, 1, 0, 0]
+        a.keyTimes = [0, 0.5, 0.5, 1]
+        a.duration = 1
+        a.repeatCount = .infinity
+        searchCaret.layer.add(a, forKey: "parpadeo")
     }
 
     private static let searchCell: CGFloat = 46
@@ -112,58 +139,46 @@ final class SuggestionBar: UIView {
         return (CGPoint(x: CGFloat(i) * w + w / 2, y: 2 + h / 2), CGSize(width: w, height: h))
     }
 
-    /// Cambia los resultados con animación, como en el teclado de Apple: los que siguen se
-    /// deslizan a su sitio, los nuevos aparecen creciendo uno tras otro y los que sobran se
-    /// encogen y se van.
+    /// Cambia los resultados con animación, como en el teclado de Apple: en cada hueco que
+    /// cambia, el emoji de antes se encoge y se desvanece y el nuevo crece en su sitio, como
+    /// una ola de izquierda a derecha. Los huecos que no cambian se quedan quietos.
     private func updateSearchResults(_ results: [String]) {
-        var old: [String: UIButton] = [:]
-        for b in searchButtons { if let t = b.title(for: .normal) { old[t] = b } }
         var next: [UIButton] = []
-        var appeared: [UIButton] = []
-        for e in results {
-            if let b = old.removeValue(forKey: e) {
-                next.append(b)
-            } else {
+        var changed = false
+        for i in 0..<max(results.count, searchButtons.count) {
+            let old = i < searchButtons.count ? searchButtons[i] : nil
+            let new = i < results.count ? results[i] : nil
+            if let o = old, let e = new, o.title(for: .normal) == e { next.append(o); continue }
+            changed = true
+            let delay = Double(min(i, 24)) * 0.016
+            if let o = old {
+                UIView.animate(withDuration: 0.14, delay: delay, options: [.beginFromCurrentState], animations: {
+                    o.alpha = 0
+                    o.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
+                }, completion: { _ in o.removeFromSuperview() })
+            }
+            if let e = new {
                 let b = UIButton(type: .custom)
                 b.setTitle(e, for: .normal)
                 b.titleLabel?.font = .systemFont(ofSize: 27)
                 b.addTarget(self, action: #selector(searchPicked(_:)), for: .touchUpInside)
-                let s = searchSlot(next.count)
+                let s = searchSlot(i)
                 b.bounds = CGRect(origin: .zero, size: s.size)
                 b.center = s.center
                 b.alpha = 0
-                b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
+                b.transform = CGAffineTransform(scaleX: 0.2, y: 0.2)
                 searchScroll.addSubview(b)
+                UIView.animate(withDuration: 0.42, delay: delay + 0.07, usingSpringWithDamping: 0.6,
+                               initialSpringVelocity: 0.6, options: [.allowUserInteraction], animations: {
+                    b.alpha = 1
+                    b.transform = .identity
+                })
                 next.append(b)
-                appeared.append(b)
             }
         }
-        let gone = Array(old.values)
         searchButtons = next
         searchScroll.contentSize = CGSize(width: CGFloat(next.count) * SuggestionBar.searchCell, height: bounds.height)
-        if !gone.isEmpty || !appeared.isEmpty { searchScroll.setContentOffset(.zero, animated: true) }
-        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: {
-            for b in gone { b.alpha = 0; b.transform = CGAffineTransform(scaleX: 0.3, y: 0.3) }
-        }, completion: { _ in gone.forEach { $0.removeFromSuperview() } })
-        for (i, b) in next.enumerated() {
-            let s = searchSlot(i)
-            if let k = appeared.firstIndex(of: b) {
-                UIView.animate(withDuration: 0.35, delay: 0.05 + Double(min(k, 12)) * 0.025,
-                               usingSpringWithDamping: 0.62, initialSpringVelocity: 0.4,
-                               options: [.beginFromCurrentState, .allowUserInteraction], animations: {
-                    b.alpha = 1
-                    b.transform = .identity
-                })
-            } else {
-                UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0,
-                               options: [.beginFromCurrentState, .allowUserInteraction], animations: {
-                    b.center = s.center
-                    b.bounds = CGRect(origin: .zero, size: s.size)
-                    b.alpha = 1
-                    b.transform = .identity
-                })
-            }
-        }
+        if changed { searchScroll.setContentOffset(.zero, animated: true) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -175,9 +190,11 @@ final class SuggestionBar: UIView {
     }
 
     private func apply() {
-        for v in [searchField, searchClose, searchScroll] as [UIView] { v.isHidden = !searching }
+        for v in [searchField, searchScroll] as [UIView] { v.isHidden = !searching }
         searchField.backgroundColor = theme.barHighlight
-        searchClose.tintColor = theme.secondaryText
+        searchIcon.tintColor = theme.secondaryText
+        searchClear.tintColor = theme.secondaryText
+        searchCaret.backgroundColor = theme.accent
         searchEmpty.textColor = theme.secondaryText
         if searching {
             ((buttons as [UIView]) + separators + [pasteButton, emojiButton]).forEach { $0.isHidden = true }
@@ -207,12 +224,20 @@ final class SuggestionBar: UIView {
         super.layoutSubviews()
         let b = bounds
         if searching {
-            let fw = min(260, b.width * 0.3)
-            searchField.frame = CGRect(x: 10, y: 6, width: fw, height: b.height - 12)
-            searchClose.frame = CGRect(x: b.width - 52, y: 0, width: 48, height: b.height)
-            searchScroll.frame = CGRect(x: fw + 18, y: 0, width: b.width - fw - 18 - 56, height: b.height)
+            // el campo a la derecha (un tercio), los resultados a su izquierda
+            let fw = min(400, max(220, b.width * 0.34))
+            let f = CGRect(x: b.width - fw - 8, y: 6, width: fw, height: b.height - 12)
+            searchField.frame = f
+            searchIcon.frame = CGRect(x: 6, y: 0, width: 28, height: f.height)
+            searchClear.frame = CGRect(x: fw - 34, y: 0, width: 32, height: f.height)
+            let tx: CGFloat = 36, tw = fw - tx - 36
+            let textW = searchQuery.isEmpty ? 0 : min(tw, searchText.sizeThatFits(CGSize(width: 1000, height: f.height)).width)
+            // el cursor va delante del texto de ejemplo y detrás de lo escrito
+            searchText.frame = CGRect(x: tx + (searchQuery.isEmpty && searchActive ? 3 : 0), y: 0, width: tw, height: f.height)
+            searchCaret.frame = CGRect(x: tx + textW + 1, y: (f.height - 22) / 2, width: 2, height: 22)
+            searchScroll.frame = CGRect(x: 4, y: 0, width: f.minX - 10, height: b.height)
             // los resultados los coloca updateSearchResults (animados); aquí solo si cambia el alto
-            if let f = searchButtons.first, f.bounds.height != searchSlot(0).size.height {
+            if let first = searchButtons.first, first.bounds.height != searchSlot(0).size.height {
                 for (i, btn) in searchButtons.enumerated() {
                     let s = searchSlot(i)
                     btn.bounds = CGRect(origin: .zero, size: s.size)
@@ -265,7 +290,11 @@ final class SuggestionBar: UIView {
         if let e = b.title(for: .normal) { onSearchPick?(e) }
     }
 
-    @objc private func searchCloseTapped() { onSearchClose?() }
+    @objc private func searchClearTapped() { onSearchClear?() }
+
+    @objc private func searchFieldTapped() {
+        if !searchActive { onSearchStart?() }
+    }
 
     @objc private func emojiTapped() { onEmoji?() }
 

@@ -228,7 +228,7 @@ final class KeyboardView: UIView {
         case .dismiss: symbol = "keyboard.chevron.compact.down"
         case .splitToggle: symbol = splitMode ? "rectangle" : "rectangle.split.2x1"
         case .enter:
-            if enterLabel.isEmpty { symbol = "return.left" } else { text = enterLabel }
+            if enterLabel.isEmpty { symbol = "return.left" } else if enterLabel == "✓" { symbol = "checkmark" } else { text = enterLabel }
             blue = enterBlue
         case .space:
             text = ""
