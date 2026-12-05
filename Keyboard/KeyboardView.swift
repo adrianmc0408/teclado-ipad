@@ -331,7 +331,14 @@ final class KeyboardView: UIView {
             let f = Finger(t, p)
             f.key = resolve(p)
             fingers.append(f)
-            if trackpadOn { f.mode = .consumed; continue }
+            if trackpadOn {
+                // Trackpad multitáctil: con el trackpad puesto, cualquier otro dedo también
+                // mueve el cursor. Se puede dejar un dedo quieto en la barra y deslizar con
+                // otro, o levantar uno y seguir con el otro, sin que el trackpad se acabe.
+                f.mode = .trackpad
+                f.lastTime = t.timestamp
+                continue
+            }
             guard let k = f.key else { f.mode = .consumed; continue }
             press(k, true)
             switch k.def.kind {
@@ -485,7 +492,8 @@ final class KeyboardView: UIView {
             shiftHeld = false
             if typedWhileShiftHeld && shift == .on { shift = .off }
         }
-        if f.mode == .trackpad { endTrackpad() }
+        // el trackpad sigue mientras quede algún dedo en él
+        if f.mode == .trackpad, !fingers.contains(where: { $0 !== f && $0.mode == .trackpad }) { endTrackpad() }
         if f.mode == .accents { popup?.removeFromSuperview(); popup = nil }
         f.mode = .consumed
         fingers.removeAll { $0 === f }
