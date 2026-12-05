@@ -923,10 +923,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             bar.setSearch(q, results: Emojis.recientes)
             return
         }
+        // con bastantes por palabras («animal», «perro», «amor») solo esos: la IA mete los de
+        // siempre (😂 😭 😎); con pocos o ninguno («finde», «resaca») completa ella
+        let words = Emojis.buscar(t)
+        if words.count >= 8 {
+            bar.setSearch(q, results: Emojis.unir([words]))
+            return
+        }
         // los resultados cambian una sola vez por búsqueda: se espera a la IA (unas decenas de
         // milisegundos) para no enseñar primero los de palabras y luego añadir los suyos
         if emojiAI.query == t && emojiAI.done {
-            bar.setSearch(q, results: Emojis.unir([Emojis.buscar(t), emojiAI.found]))
+            bar.setSearch(q, results: Emojis.unir([words, Array(emojiAI.found.prefix(8))]))
             return
         }
         bar.setSearch(q, results: nil)      // lo escrito ya, los resultados de antes un momento

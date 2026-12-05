@@ -225,27 +225,45 @@ enum Emojis {
 
     // MARK: buscar
 
-    /// Las palabras de cada emoji para buscarlo: las palabras clave en español que ya usa la
-    /// barra (`emojis_palabras.tsv`, al revés: «cerveza» → 🍺 da 🍺 → «cerveza»), su nombre de
-    /// Unicode en inglés (lo da el propio iPad: «pizza», «face with tears of joy») y en las
-    /// banderas, el país en español y en inglés («espana», «spain»). Todo plegado.
-    private static let indice: [(base: String, es: Set<String>, en: Set<String>)] = {
-        var es: [String: Set<String>] = [:]
-        for (w, l) in porPalabra {
-            for e in l { es[item(e)?.base ?? e, default: []].insert(w) }
+    /// Las palabras de cada emoji para buscarlo, de `emojis_buscar.tsv` (`modelo/generar_busqueda_emoji.py`):
+    /// nombre y palabras clave oficiales de Unicode en español y en inglés (CLDR) más las de su
+    /// grupo («animal», «comida», «bebida»...), y su puesto entre los más usados. Los que no
+    /// están (banderas y algunos con ZWJ) usan el país (`Locale`) y el nombre que da el iPad.
+    private struct Entrada {
+        let base: String
+        let esN: [String], esK: [String], enN: [String], enK: [String]
+        let usado: Int      // puesto entre los más usados (1 = 😂), 0 si no está
+    }
+
+    private static let indice: [Entrada] = {
+        var tabla: [String: [String]] = [:]
+        if let url = Bundle(for: TextEngine.self).url(forResource: "emojis_buscar", withExtension: "tsv"),
+           let txt = try? String(contentsOf: url, encoding: .utf8) {
+            for l in txt.split(separator: "
+") {
+                let c = l.split(separator: "	", omittingEmptySubsequences: false).map(String.init)
+                if c.count >= 6 { tabla[c[0]] = c }
+            }
         }
+        func ws(_ s: String) -> [String] { s.split(separator: " ").map(String.init) }
         let paisES = Locale(identifier: "es_ES"), paisEN = Locale(identifier: "en_US")
-        var out: [(base: String, es: Set<String>, en: Set<String>)] = []
+        var out: [Entrada] = []
         for c in categorias {
             for it in c.items {
-                var esw = es[it.base] ?? []
-                var en = Set(nombreEN(it.base))
-                if let code = region(it.base) {
-                    esw.formUnion(palabras(paisES.localizedString(forRegionCode: code) ?? ""))
-                    en = Set(palabras(paisEN.localizedString(forRegionCode: code) ?? "")).union(["flag", "bandera"])
-                    esw.insert("bandera")
+                let k = Tok.emojiKey(it.base)
+                if let f = tabla[k], !(f[1].isEmpty && f[3].isEmpty) {
+                    out.append(Entrada(base: it.base, esN: ws(f[1]), esK: ws(f[2]), enN: ws(f[3]), enK: ws(f[4]),
+                                       usado: Int(f[5]) ?? 0))
+                } else if let code = region(it.base) {
+                    out.append(Entrada(base: it.base, esN: palabras(paisES.localizedString(forRegionCode: code) ?? ""),
+                                       esK: ["bandera", "pais"],
+                                       enN: palabras(paisEN.localizedString(forRegionCode: code) ?? ""),
+                                       enK: ["flag", "country"], usado: 0))
+                } else {
+                    let f = tabla[k]
+                    out.append(Entrada(base: it.base, esN: [], esK: f.map { ws($0[2]) } ?? [], enN: nombreEN(it.base),
+                                       enK: f.map { ws($0[4]) } ?? [], usado: 0))
                 }
-                out.append((it.base, esw, en))
             }
         }
         return out
@@ -305,29 +323,56 @@ enum Emojis {
     /// Lee el índice de búsqueda (fuera del hilo principal, al arrancar).
     static func prepararBusqueda() { _ = indice.count; _ = porPais.count; _ = porNombreEN.count }
 
-    /// Busca emojis por palabras («pizz», «bandera esp», «beer»): una palabra buscada encaja
-    /// si es el principio de alguna del emoji. Salen los que encajan con más palabras de las
-    /// buscadas (todas, si hay alguno), primero los que coinciden en español y enteros. Con
-    /// tu tono de piel.
+    /// Palabras que no cuentan al buscar («cara de perro»): no están en el índice.
+    private static let vacias: Set<String> = ["de", "del", "la", "las", "el", "los", "y", "e", "o", "con", "en",
+                                              "a", "al", "un", "una", "para", "por", "sin", "que", "of", "the",
+                                              "an", "and", "with", "in", "on", "for", "to"]
+
+    /// Cuánto encaja una palabra buscada con un emoji: su nombre antes que sus palabras clave,
+    /// la palabra entera antes que el principio, el español antes que el inglés. 0 si no encaja.
+    private static func puntos(_ t: String, _ e: Entrada) -> Double {
+        if e.esN.contains(t) { return 10 }
+        if e.esK.contains(t) { return 8 }
+        if e.esN.contains(where: { $0.hasPrefix(t) }) { return 6 }
+        if e.esK.contains(where: { $0.hasPrefix(t) }) { return 5 }
+        if e.enN.contains(t) { return 5 }
+        if e.enK.contains(t) { return 4 }
+        if e.enN.contains(where: { $0.hasPrefix(t) }) { return 3 }
+        if e.enK.contains(where: { $0.hasPrefix(t) }) { return 2 }
+        return 0
+    }
+
+    /// Busca emojis por palabras («perro», «animal», «bandera esp», «beer»), como el teclado de
+    /// Apple: salen los que encajan con todas las palabras buscadas (la última puede ir a
+    /// medias), ordenados por lo bien que encajan, con un empujón a los más usados por todos y
+    /// a tus recientes. Los plurales valen («animales», «perros»). Con tu tono de piel.
     static func buscar(_ q: String) -> [String] {
-        let qs = palabras(q)
+        var qs = palabras(q)
         guard !qs.isEmpty, qs.joined().count >= 2 else { return [] }
-        var res: [(m: Int, p: Int, n: Int, base: String)] = []
+        if qs.count > 1 { qs = qs.filter { !vacias.contains($0) } }
+        guard !qs.isEmpty else { return [] }
+        let recientes = Dictionary(Emojis.recientes.prefix(30).enumerated().map { (item($0.1)?.base ?? $0.1, $0.0) },
+                                   uniquingKeysWith: { a, _ in a })
+        var res: [(p: Double, n: Int, base: String)] = []
         for (n, e) in indice.enumerated() {
-            var p = 0, m = 0
+            var total = 0.0
             for t in qs {
-                if e.es.contains(t) { p += 6 }
-                else if e.es.contains(where: { $0.hasPrefix(t) }) { p += 4 }
-                else if e.en.contains(t) { p += 3 }
-                else if e.en.contains(where: { $0.hasPrefix(t) }) { p += 1 }
-                else { continue }
-                m += 1
+                var p = puntos(t, e)
+                if p == 0, t.count > 3 {     // plural: «animales» → animal, «perros» → perro
+                    for s in [t.hasSuffix("es") ? String(t.dropLast(2)) : nil, t.hasSuffix("s") ? String(t.dropLast()) : nil] {
+                        if let s = s, p == 0 { p = max(0, puntos(s, e) - 1) }
+                    }
+                }
+                if p == 0 { total = 0; break }
+                total += p
             }
-            if m > 0 { res.append((m, p, n, e.base)) }
+            guard total > 0 else { continue }
+            if e.esN == qs || e.enN == qs { total += 6 }                       // se llama justo así
+            if e.usado > 0 { total += 3 * (1 - Double(e.usado - 1) / 100) }    // de los más usados
+            if let r = recientes[e.base] { total += 2 * (1 - Double(r) / 30) }  // de tus recientes
+            res.append((total, n, e.base))
         }
-        guard let best = res.map({ $0.m }).max() else { return [] }
-        return res.filter { $0.m == best }
-            .sorted { $0.p != $1.p ? $0.p > $1.p : $0.n < $1.n }.prefix(60).map { conTono($0.base) }
+        return res.sorted { $0.p != $1.p ? $0.p > $1.p : $0.n < $1.n }.prefix(80).map { conTono($0.base) }
     }
 
     /// Une listas por orden, sin repetir (👍 y 👍🏽 son el mismo) y con tu tono.

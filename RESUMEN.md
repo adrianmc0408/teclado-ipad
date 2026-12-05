@@ -96,14 +96,20 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     en cada hueco el de antes se encoge y el nuevo crece, en ola de izquierda a derecha (`updateSearchResults`).
     Tocar uno lo escribe y sigue buscando; borrar sin nada vuelve al panel; la tecla intro es un ✓ azul que vuelve a
     las letras; la ✕ a la derecha del campo cierra búsqueda y panel. En los campos sin sugerencias (barra escondida)
-    la barra sale mientras el panel o la búsqueda están abiertos (`updateBarVisibility`). Sin descargar nada: (1) por palabras (`Emojis.buscar`): las de `emojis_palabras.tsv`
-    al revés (1.215 de los 1.923 emojis tienen alguna), el nombre de Unicode en inglés que da el iPad
-    (`applyingTransform(.toUnicodeName)`: «pizza», «beer») y en las banderas el país con `Locale` («españa»,
-    «spain»); cada palabra buscada vale como principio de una del emoji y salen los que encajan con más. (2) Con la
+    la barra sale mientras el panel o la búsqueda están abiertos (`updateBarVisibility`). Sin descargar nada: (1) por palabras (`Emojis.buscar`), con
+    `Resources/emojis_buscar.tsv` (`modelo/generar_busqueda_emoji.py es.xml en.xml`, de CLDR `common/annotations`):
+    nombre y palabras clave oficiales de Unicode en español y en inglés de cada emoji, más las de su grupo, que CLDR
+    no pone (tramos del panel: «animal» en los 143 animales, «comida», «fruta», «bebida», «deporte», «transporte»,
+    «ropa», «música», «dinero»...) y unas de chat («jaja», «cumple», «finde», «playa»...); las banderas, el país con
+    `Locale`, y los pocos que faltan (ZWJ), el nombre que da el iPad. Salen los que encajan con todas las palabras
+    buscadas (la última a medias; plurales: «animales»), por puntos: nombre en español 10, clave 8, principio del
+    nombre 6, de una clave 5, inglés 5/4/3/2; +6 si se llama justo así, hasta +3 si es de los 100 más usados y +2
+    si es de tus recientes. Ej.: «perro» → 🐕 🐶 🦮 🐕‍🦺 🐩, «amor» → ❤️ 🥰 😍 💕, «coche» → 🚗 🚒 🚓. (2) Con la
     IA (`TextEngine.searchEmojis`, solo con palabras enteras que conoce): lo buscado como frase y los emojis más
     probables detrás, divididos por su probabilidad sin contexto elevada a 0,5 para que no salgan siempre 😂 ❤️
     (`modelo/probar_busqueda_emojis.py`: «cumple» → 🎂 🥳 🎊, «finde» → 🤙 🍻, «resaca» → 😣 🥴, «asco» → 🤢 🤮; solo
-    los 307 emojis del modelo). Primero los de palabras y luego los de la IA (`Emojis.unir`).
+    los 307 emojis del modelo). Si por palabras salen 8 o más, solo esos (la IA metía 😂 😭 😎 al buscar
+    «animal»); si no, los de palabras y detrás hasta 8 de la IA (`Emojis.unir`).
   - Panel con el botón 🙂 a la izquierda de la barra (si no hay otros teclados instalados, iOS no pide el globo — `needsInputModeSwitchKey` — y el 🙂 va en el sitio del globo, como tecla, y sale de la barra; `kbEmojiKey`): ocupa el sitio de las teclas, se desplaza en horizontal, recientes (`emojisRecientes`, 32) y 8 categorías como las de Apple; abajo «ABC», las pestañas y borrar (mantener repite). No hay en los campos sin barra (direcciones, correos).
   - **Todos los emojis de Unicode** (`Keyboard/Resources/emojis.tsv`, 1.923 emojis y 1.660 variantes de tono, Unicode 18.0), generados con `modelo/generar_emojis.py` desde `emoji-test.txt` de unicode.org (para actualizar: descargar el nuevo y volver a ejecutarlo). Orden de Unicode, que es el que sigue Apple; caras y personas juntas y actividades antes que viajes, como en el de Apple.
   - Solo se enseña lo que el iPad sabe dibujar: hasta la versión de emoji que trae seguro su iPadOS (17.0: 15.0, 17.4: 15.1, 18.4: 16.0) y los más nuevos si la fuente `AppleColorEmoji` los dibuja como un solo dibujo (`Emojis.dibujable`, CoreText).
