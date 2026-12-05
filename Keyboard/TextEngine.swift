@@ -20,6 +20,8 @@ final class Language {
     /// Lo probable que es que estés escribiendo en este idioma (los de todos suman 1).
     var weight: Float
     var nextWord: [Float]?
+    /// Lo probable que es cada palabra sin contexto (para ordenar los emojis del modelo).
+    var emojiPrior: [Float]?
     var contextIds: [Int] = [-1]
     var candPrefix: [UInt32]?
     var cands: [Int] = []
@@ -72,9 +74,12 @@ final class TextEngine {
         for l in langs {
             let vocabCount = l.lexicon.words.count
             guard let url = bundle.url(forResource: "modelo_\(l.code)", withExtension: "bin") else { continue }
+            let hasEmojis = l.lexicon.firstEmojiId < vocabCount
             queue.async { [weak self] in
                 guard let m = NeuralLM(url: url), m.vocab == vocabCount else { return }
+                let prior = hasEmojis ? m.nextProbs([]) : nil
                 DispatchQueue.main.async {
+                    l.emojiPrior = prior
                     l.lm = m
                     l.contextIds = [-1]
                     self?.onUpdate?()
@@ -441,6 +446,8 @@ final class TextEngine {
     private var recentTokens: [String] = []
 
     private var spanishActive: Bool { dominant.code == "es" && dominant.weight >= 0.5 }
+    /// Si parece que escribes en inglés (para los emojis por nombre en inglés).
+    var englishActive: Bool { dominant.code == "en" && dominant.weight >= 0.5 }
 
     private static let greetings: Set<String> = [
         "hola", "holaa", "holaaa", "holi", "ola", "buenas", "buenos", "dias", "días", "tardes", "noches",
@@ -954,27 +961,32 @@ final class TextEngine {
 
     func save() { user.save() }
 
-    /// Probabilidad mínima para enseñar el emoji que predice el modelo (modelo/probar_emojis.py).
+    /// Probabilidad mínima para enseñar emojis del modelo (el más probable tiene que pasarla;
+    /// modelo/probar_emojis.py) y para que entren los otros dos (modelo/probar_orden_emojis.py).
     static let emojiThreshold: Float = 0.005
+    static let emojiFloor: Float = 0.002
 
-    /// Los emojis (hasta 3) que el modelo ve más probables como siguiente «palabra» (tras un
-    /// espacio) y pasan del umbral: «qué ganas de verte» → 😍 😭 🥺.
+    /// Los emojis (hasta 3) que el modelo ve como siguiente «palabra» (tras un espacio), si el
+    /// más probable pasa del umbral. El primero, el más probable; los otros dos, los que la
+    /// frase hace más probables que de costumbre (log p − 0,5 · log p sin contexto, como en la
+    /// búsqueda), que son más concretos: «qué asco de lluvia» → 😭 🥵 🌧️ en vez de 😭 😍.
+    /// Medido en tuits (modelo/probar_orden_emojis.py): acierta igual (33,4 % frente a 33,2 %).
     func nextEmojis() -> [String] {
-        var top: [(Float, String)] = []
+        var cands: [(p: Float, s: Float, e: String)] = []
         for l in langs {
             guard let nw = l.nextWord else { continue }
             let end = min(nw.count, l.lexicon.words.count)
             guard l.lexicon.firstEmojiId < end else { continue }
             for i in l.lexicon.firstEmojiId..<end {
                 let p = nw[i] * l.weight
-                if p >= TextEngine.emojiThreshold { top.append((p, l.lexicon.display[i])) }
+                guard p >= TextEngine.emojiFloor else { continue }
+                let prior = l.emojiPrior.map { i < $0.count ? $0[i] : 1 } ?? 1
+                cands.append((p, log(p) - 0.5 * log(prior + 1e-12), l.lexicon.display[i]))
             }
         }
-        return top.sorted { $0.0 > $1.0 }.prefix(3).map { $0.1 }
+        guard let first = cands.max(by: { $0.p < $1.p }), first.p >= TextEngine.emojiThreshold else { return [] }
+        return [first.e] + cands.filter { $0.e != first.e }.sorted { $0.s > $1.s }.prefix(2).map { $0.e }
     }
-
-    /// Lo probable que es cada palabra sin contexto (para la búsqueda de emojis; en `queue`).
-    private var emojiPrior: [Float]?
 
     /// Busca emojis con el modelo, que no sabe sus nombres pero sí qué emoji va detrás de
     /// cada frase (lo aprendió de tuits): «finde» → 🤙 🍻, «resaca» → 😣 🥴, «cumple» → 🎂 🥳.
@@ -992,10 +1004,9 @@ final class TextEngine {
         let end = min(lex.words.count, m.vocab)
         guard lex.firstEmojiId < end else { DispatchQueue.main.async { completion([]) }; return }
         let ids = TextEngine.ids(toks, l)
-        queue.async { [weak self] in
-            guard let self = self else { return }
-            let prior = self.emojiPrior ?? m.nextProbs([])
-            self.emojiPrior = prior
+        let known = l.emojiPrior
+        queue.async {
+            let prior = known ?? m.nextProbs([])
             let p = m.nextProbs(ids)
             var s: [(Float, Int)] = []
             for i in lex.firstEmojiId..<end { s.append((log(p[i] + 1e-12) - 0.5 * log(prior[i] + 1e-12), i)) }

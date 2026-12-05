@@ -671,11 +671,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     /// umbral.
     private func emojiSuggestions(word: String) -> [String] {
         let here = emojisHere
-        if !word.isEmpty { return here ? Emojis.para(word) : [] }
+        let en = engine.englishActive
+        if !word.isEmpty { return here ? Emojis.para(word, ingles: en) : [] }
         guard here else { return Emojis.juntar([engine.nextEmojis()]) }
         let prev = wordBefore(dropping: 0)
         return Emojis.juntar([prev.map { Emojis.tuyosPara($0) } ?? [], engine.nextEmojis(),
-                              prev.map { Emojis.para($0) } ?? []])
+                              prev.map { Emojis.para($0, ingles: en) } ?? []])
     }
 
     /// La «huella» del campo: cómo lo ha configurado la app. Distingue p. ej. Mail, Mensajes y

@@ -75,7 +75,11 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Espacio y signo tras elegir sugerencia**: la sugerencia pone su espacio detrás; si lo siguiente es un signo (. , ? ! ; : )) el espacio pasa detrás de él («hola ,» → «hola, »), como en el de Apple (`autoSpace`).
 - **Olvidar una palabra aprendida**: mantener pulsada una sugerencia ofrece «Olvidar «x»» (o avisa si no la ha aprendido de ti). Quita sus usos, su forma, sus parejas, el «no corregir» y lo aprendido por `UITextChecker` (`TextEngine.forget`).
 - **Emojis**:
-  - Sugerencia en la barra tras una palabra (`Emojis.para`), por orden: el emoji que **tú** sueles poner detrás de esa palabra (2 veces o más; se aprende al ponerlo desde la barra o el panel justo tras la palabra: `parejasEmoji`, entra en la copia y se borra al olvidar la palabra), las risas («jaja…», «jeje…», «xd» → 😂) y las **palabras clave oficiales de Unicode en español** (CLDR `annotations/es.xml` → `Resources/emojis_palabras.tsv` con `modelo/generar_palabras_emoji.py`: 1.115 palabras; nombre del emoji > palabra del nombre > solo palabra clave, y esta última solo con los 100 emojis más usados; fuera las 400 palabras más frecuentes salvo con emoji muy usado y las genéricas como «cara»; prueba también sin la «s» o «es» final). Ya no hay lista escrita a mano. Hasta 3 emojis (de cada fuente hasta 3, unidos sin repetir con `Emojis.juntar`; las palabras clave dan hasta 3 por palabra) que comparten el último hueco de la barra, como en el iPhone: se quita la sugerencia menos probable, nunca la corrección marcada ni lo que has escrito tal cual (`placeEmojis`; la barra tiene 5 botones). Elegida mientras escribes la palabra, la deja tal cual y pone el emoji detrás; tras el espacio, solo el emoji.
+  - Sugerencia en la barra tras una palabra (`Emojis.para`), por orden: el emoji que **tú** sueles poner detrás de esa palabra (2 veces o más; se aprende al ponerlo desde la barra o el panel justo tras la palabra: `parejasEmoji`, entra en la copia y se borra al olvidar la palabra), las risas («jaja…», «jeje…», «xd» → 😂) y las **palabras clave oficiales de Unicode en español** (CLDR `annotations/es.xml` → `Resources/emojis_palabras.tsv` con `modelo/generar_palabras_emoji.py`: 1.115 palabras; nombre del emoji > palabra del nombre > solo palabra clave, y esta última solo con los 100 emojis más usados; fuera las 400 palabras más frecuentes salvo con emoji muy usado y las genéricas como «cara»; prueba también sin la «s» o «es» final). Además, la **bandera de un país** escrito en español o inglés («Italia»,
+  «Japan» → 🇮🇹 🇯🇵; nombres de una palabra con `Locale`, `porPais`) y, si escribes en inglés
+  (`TextEngine.englishActive`), los emojis cuyo **nombre de Unicode en inglés** lleva la palabra (lo da el iPad:
+  «beer» → 🍺 🍻, «dog» → 🐕 🐶 🦮; hasta 3, los de nombre más corto, y solo palabras que llevan 12 emojis o menos,
+  así no «face» ni «heart»: `porNombreEN`). Ya no hay lista escrita a mano. Hasta 3 emojis (de cada fuente hasta 3, unidos sin repetir con `Emojis.juntar`; las palabras clave dan hasta 3 por palabra) que comparten el último hueco de la barra, como en el iPhone: se quita la sugerencia menos probable, nunca la corrección marcada ni lo que has escrito tal cual (`placeEmojis`; la barra tiene 5 botones). Elegida mientras escribes la palabra, la deja tal cual y pone el emoji detrás; tras el espacio, solo el emoji.
   - **Solo donde usas emojis, como Apple** (en Mail no, en WhatsApp sí). Un teclado de terceros no sabe en qué app
     está (`_hostBundleID` no va desde iOS 18) ni recibe `conversationContext` (iPadOS 18.4+, para las respuestas
     inteligentes de Apple: probado en Mensajes y WhatsApp, llega vacío). Sí ve cómo es el campo, y esa «huella»
@@ -215,6 +219,12 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
     emojis solo en el 0,3 %. Con 0,002: 30 % / 17 % y 0,8 % en chat; exigir que destaque entre los emojis (20–40 %
     de su probabilidad) pierde muchos aciertos. Orden en la barra tras un espacio: el tuyo tras esa palabra → el del
     modelo → el de las palabras clave (`emojiSuggestion`).
+  - Qué 3 del modelo (`modelo/probar_orden_emojis.py`, tuits donde iba un emoji): los 3 más probables salen mucho
+    😂 ❤️ 😍, que van detrás de todo. Ahora el primero es el más probable (tiene que pasar el umbral) y los otros dos,
+    entre los de probabilidad ≥ 0,002 (`emojiFloor`), los de mayor log p − 0,5 · log p sin contexto
+    (`Language.emojiPrior`, lo mismo que en la búsqueda): acierta igual o algo más (33,4 % frente a 33,2 %; con
+    alfa 0,3 y suelo 0,001, 34,0 %) y son más concretos: «qué asco de lluvia» 😭 😍 → 😭 🥵 🌧️, «por fin viernes»
+    🙌 😍 🤩 → 🙌 🤩 💃.
 - Modelos grandes preentrenados (GPT-2 español, Salamandra, Qwen…) no caben en un teclado (memoria, velocidad
   por pulsación). Se habló de usarlos como «profesor» (texto conversacional sintético) pero se aparcó: Adrián casi
   no usa la barra de sugerencias; lo suyo son las zonas y la autocorrección.

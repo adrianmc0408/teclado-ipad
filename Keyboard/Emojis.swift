@@ -130,16 +130,26 @@ enum Emojis {
     /// de ella, las risas («jajaja» → 😂 🤣 😆) y las palabras clave oficiales de Unicode en
     /// español («cerveza» → 🍺 🍻; `Resources/emojis_palabras.tsv`, generado con
     /// `modelo/generar_palabras_emoji.py`). Con el tono de piel que elegiste.
-    static func para(_ palabra: String) -> [String] {
+    ///
+    /// También la bandera de un país («Italia», «Japan» → 🇮🇹 🇯🇵) y, si escribes en inglés
+    /// (`ingles`), los emojis cuyo nombre de Unicode lleva la palabra («beer» → 🍺 🍻).
+    static func para(_ palabra: String, ingles: Bool = false) -> [String] {
         let w = plegar(palabra)
         guard w.count >= 2 else { return [] }
         var out = tuyosDe(w)
         if ["jaja", "jeje", "jiji", "haha", "jsjs", "jajs", "xdd"].contains(where: { w.hasPrefix($0) }) || w == "xd" {
             out += ["😂", "🤣", "😆"]
         }
-        for v in [w, w.hasSuffix("s") ? String(w.dropLast()) : "", w.hasSuffix("es") ? String(w.dropLast(2)) : ""]
-            where v.count >= 3 {
+        let variantes = [w, w.hasSuffix("s") ? String(w.dropLast()) : "", w.hasSuffix("es") ? String(w.dropLast(2)) : ""]
+            .filter { $0.count >= 3 }
+        for v in variantes {
             if let es = porPalabra[v] { out += es; break }
+        }
+        if let f = porPais[w] { out.append(f) }
+        if ingles {
+            for v in variantes {
+                if let en = porNombreEN[v] { out += en; break }
+            }
         }
         return juntar([out])
     }
@@ -229,13 +239,8 @@ enum Emojis {
         for c in categorias {
             for it in c.items {
                 var esw = es[it.base] ?? []
-                var en = Set(palabras(it.base.applyingTransform(.toUnicodeName, reverse: false) ?? "")
-                    .filter { !ruidoNombre.contains($0) })
-                let r = it.base.unicodeScalars.compactMap { s -> Character? in
-                    (0x1F1E6...0x1F1FF).contains(s.value) ? Character(UnicodeScalar(s.value - 0x1F1E6 + 65)!) : nil
-                }
-                if r.count == 2 {
-                    let code = String(r)
+                var en = Set(nombreEN(it.base))
+                if let code = region(it.base) {
                     esw.formUnion(palabras(paisES.localizedString(forRegionCode: code) ?? ""))
                     en = Set(palabras(paisEN.localizedString(forRegionCode: code) ?? "")).union(["flag", "bandera"])
                     esw.insert("bandera")
@@ -244,6 +249,48 @@ enum Emojis {
             }
         }
         return out
+    }()
+
+    /// El nombre de Unicode en inglés, en palabras («face with tears of joy» → face, tears, joy).
+    private static func nombreEN(_ e: String) -> [String] {
+        palabras(e.applyingTransform(.toUnicodeName, reverse: false) ?? "").filter { !ruidoNombre.contains($0) }
+    }
+
+    /// Las dos letras de una bandera («🇪🇸» → «ES»), si lo es.
+    private static func region(_ e: String) -> String? {
+        let r = e.unicodeScalars.compactMap { s -> Character? in
+            (0x1F1E6...0x1F1FF).contains(s.value) ? Character(UnicodeScalar(s.value - 0x1F1E6 + 65)!) : nil
+        }
+        return r.count == 2 ? String(r) : nil
+    }
+
+    /// País de una palabra (en español o en inglés, plegado: «espana», «spain») → su bandera.
+    private static let porPais: [String: String] = {
+        var d: [String: String] = [:]
+        for it in categorias.flatMap({ $0.items }) {
+            guard let r = region(it.base) else { continue }
+            for loc in [Locale(identifier: "es_ES"), Locale(identifier: "en_US")] {
+                if let n = loc.localizedString(forRegionCode: r) {
+                    let ps = palabras(n)
+                    if ps.count == 1, ps[0].count >= 3 { d[ps[0]] = d[ps[0]] ?? it.base }
+                }
+            }
+        }
+        return d
+    }()
+
+    /// Palabra del nombre de Unicode en inglés → sus emojis (hasta 3, primero los de nombre más
+    /// corto: «dog» → 🐕 🐶 🦮), solo si es bastante concreta (12 emojis o menos la llevan:
+    /// «pizza», «beer», «cat»; no «face», «hand» ni «heart»).
+    private static let porNombreEN: [String: [String]] = {
+        var d: [String: [(largo: Int, n: Int, e: String)]] = [:]
+        for (n, it) in categorias.flatMap({ $0.items }).enumerated() where region(it.base) == nil {
+            let ws = nombreEN(it.base)
+            for w in Set(ws) where w.count >= 3 { d[w, default: []].append((ws.count, n, it.base)) }
+        }
+        return d.filter { $0.value.count <= 12 }.mapValues { v in
+            v.sorted { $0.largo != $1.largo ? $0.largo < $1.largo : $0.n < $1.n }.prefix(3).map { $0.e }
+        }
     }()
 
     /// Palabras de los nombres de Unicode que no dicen nada («\N{...}», selectores, uniones).
@@ -256,7 +303,7 @@ enum Emojis {
     }
 
     /// Lee el índice de búsqueda (fuera del hilo principal, al arrancar).
-    static func prepararBusqueda() { _ = indice.count }
+    static func prepararBusqueda() { _ = indice.count; _ = porPais.count; _ = porNombreEN.count }
 
     /// Busca emojis por palabras («pizz», «bandera esp», «beer»): una palabra buscada encaja
     /// si es el principio de alguna del emoji. Salen los que encajan con más palabras de las
