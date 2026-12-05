@@ -255,6 +255,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 
 ## Ideas pendientes
 
+- **Licencias para vender la app**: ver `LICENCIAS.md`. Los tuits (v7 y el inglés con emojis) y los subtítulos (v5–v7) no tienen licencia comercial clara; FineWeb, Unicode y el código sí. Para vender: modelo español reajustado desde el v4 con datos limpios (Common Voice CC0, Tatoeba, OpenAssistant) y créditos en la app.
+
 - Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
 - **Emojis en inglés**: palabras clave con CLDR `en.xml` (según el idioma con el que escribes) e IA con emojis en
   inglés (reentrenar el modelo inglés con tuits en inglés, como el v7).
