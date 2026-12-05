@@ -260,6 +260,10 @@ def main():
         if frac >= 1.0:
             break
 
+    # el último punto también, aunque no sea el mejor en validación (al reajustar con datos nuevos
+    # la validación mezclada puede no bajar nunca del punto de partida y se perdía todo lo aprendido)
+    torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "cfg": cfg},
+               os.path.join(SALIDA, "checkpoint_final.pt"))
     st = torch.load(ckpt, map_location=device)
     model.load_state_dict(st["model"])
     export(model, cfg, os.path.join(SALIDA, MODELO))
