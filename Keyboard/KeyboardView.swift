@@ -410,7 +410,13 @@ final class KeyboardView: UIView {
             case .tap, .flick:
                 guard let k = f.key else { break }
                 let dx = p.x - f.start.x, dy = p.y - f.start.y
-                if case .space = k.def.kind, abs(dx) > 22 {
+                // Al juntar el dividido es fácil que un pulgar empiece en una de las barras
+                // espaciadoras: si hay otro dedo que bajó a la vez, puede ser un gesto de dos
+                // dedos (pellizco), así que la barra no se convierte en trackpad tan pronto
+                // (antes ganaba el trackpad y el teclado se quedaba en blanco, «atascado»).
+                let partner = fingers.contains { $0 !== f && ($0.mode == .tap || $0.mode == .flick)
+                                                 && abs($0.startTime - f.startTime) < 0.25 }
+                if case .space = k.def.kind, abs(dx) > (partner ? 70 : 22) {
                     f.timer?.invalidate()
                     startTrackpad(f)
                     break
@@ -571,8 +577,14 @@ final class KeyboardView: UIView {
         if pinching.count == 2, let mo = morph {
             let d = abs(pinching[0].last.x - pinching[1].last.x)
             let range = max(bounds.width * 0.32, 160)
-            let p = (mo.startSplit ? 1 : 0) + (d - mo.d0) / range
-            setMorph(progress: max(0, min(1, p)))
+            let p = max(0, min(1, (mo.startSplit ? 1 : 0) + (d - mo.d0) / range))
+            let now = CACurrentMediaTime()
+            if mo.lastTime > 0, now - mo.lastTime > 0.001 {
+                let v = (p - mo.progress) / CGFloat(now - mo.lastTime)
+                mo.velocity = mo.velocity * 0.5 + v * 0.5
+            }
+            mo.lastTime = now
+            setMorph(progress: p)
             return
         }
         let active = fingers.filter { $0.mode == .tap || $0.mode == .flick }
@@ -617,6 +629,9 @@ final class KeyboardView: UIView {
         var startSplit = false
         var d0: CGFloat = 0
         var progress: CGFloat = 0
+        /// Velocidad del gesto (progreso por segundo) para decidir al soltar.
+        var velocity: CGFloat = 0
+        var lastTime: CFTimeInterval = 0
     }
     private var morph: Morph?
     var isMorphing: Bool { morph != nil }
@@ -698,7 +713,13 @@ final class KeyboardView: UIView {
 
     private func finishMorph(to forced: CGFloat? = nil) {
         guard let mo = morph, finishLink == nil else { return }
-        let target: CGFloat = forced ?? (mo.progress > 0.5 ? 1 : 0)
+        // Al soltar cuenta también hacia dónde iban los dedos y cuánto se ha recorrido: con un
+        // gesto corto pero decidido (40 % del camino, o rápido) se cambia de modo. Antes había
+        // que pasar de la mitad y un gesto poco amplio volvía atrás como si se atascara.
+        let fresh = CACurrentMediaTime() - mo.lastTime < 0.1
+        let projected = mo.progress + (fresh ? mo.velocity * 0.15 : 0)
+        let auto: CGFloat = mo.startSplit ? (projected < 0.6 ? 0 : 1) : (projected > 0.4 ? 1 : 0)
+        let target: CGFloat = forced ?? auto
         let wantSplit = target == 1
         finishAnim = (mo.progress, target, CACurrentMediaTime(), { [weak self] in
             guard let self = self else { return }
