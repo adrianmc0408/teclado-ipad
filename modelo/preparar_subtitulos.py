@@ -37,9 +37,11 @@ from array import array
 
 import numpy as np
 
-from comun import DATOS, EOS, FIRST_WORD_ID, NUM, UNK, VOCAB, read_vocab, tokenize
+from comun import DATOS, EOS, FIRST_WORD_ID, IDIOMA, NUM, UNK, VOCAB, read_vocab, tokenize
 
-ENTRADA = os.path.join(DATOS, "subtitulos", "es_parcial.txt")
+# en inglés (TECLADO_IDIOMA=en): datos_en/subtitulos/en_actual.txt de bajar_subtitulos.py, sin el
+# filtro de tildes, y --salida tokens_train_sub.bin para que entre en el entrenamiento normal
+ENTRADA = os.path.join(DATOS, "subtitulos", "es_parcial.txt" if IDIOMA == "es" else f"{IDIOMA}_actual.txt")
 ACOTACION = re.compile(r"\[[^\]]*\]|\([^)]*\)|♪")
 INTERROGATIVOS = {"que", "como", "donde", "cuando", "quien", "quienes", "cual", "cuales", "cuanto", "cuantos"}
 
@@ -69,11 +71,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--entrada", default=ENTRADA,
                     help="texto, una frase por línea (bajar_subtitulos.py deja datos/subtitulos/es_actual.txt)")
+    ap.add_argument("--salida", default="tokens_charla_sub.bin")
     args = ap.parse_args()
     words, _, freq = read_vocab(os.path.join(DATOS, VOCAB))
     freq = np.array(freq, dtype=np.float64)
     stoi = {w: i for i, w in enumerate(words)}
-    malas = descuidos(words, freq)
+    malas = descuidos(words, freq) if IDIOMA == "es" else set()
     print(f"{len(malas)} palabras que delatan subtítulos sin tildes")
     rnd = random.Random(7)
     train, val = array("H"), array("H")
@@ -120,14 +123,14 @@ def main():
                           f"tirados {tirados / bloques * 100:.0f} % de los bloques", flush=True)
     if bloque and malas_bloque < 3:
         guarda(bloque)
-    with open(os.path.join(DATOS, "tokens_charla_sub.bin"), "wb") as f:
+    with open(os.path.join(DATOS, args.salida), "wb") as f:
         f.write(train.tobytes())
     with open(os.path.join(DATOS, "tokens_val_charla.bin"), "wb") as f:
         f.write(val.tobytes())
     print(f"Subtítulos: {len(train) / 1e6:.0f} M tokens de entrenamiento, {len(val) / 1e6:.1f} M de validación; "
           f"tirados {tirados} de {bloques} bloques por ir sin tildes")
     web = os.path.join(DATOS, "tokens_charla_web.bin")
-    if not os.path.exists(web):
+    if IDIOMA == "es" and not os.path.exists(web):
         shutil.copyfile(os.path.join(DATOS, "tokens_tildes.bin"), web)
         print("Copiado tokens_tildes.bin a tokens_charla_web.bin")
 

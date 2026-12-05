@@ -17,7 +17,7 @@ Teclado para iPad (pensado para el iPad Pro de 11", que no trae teclado dividido
 - Corrige letras de más, de menos o cambiadas de orden («caasa», «csa» → «casa»).
 - Emojis: todos los de Unicode con sus tonos de piel (mantén pulsado), en un panel con el botón 🙂 de
   la barra, y sugeridos: los que sueles poner tú, los que el modelo predice por la frase entera («te quiero
-  mucho» → ❤️) y los de las palabras clave de Unicode («gracias» → 🙏). Como en el iPhone, los tuyos y
+  mucho» → ❤️, «happy birthday» → 🎂 🥳) y los de las palabras clave de Unicode («gracias» → 🙏). Como en el iPhone, los tuyos y
   los de palabras clave solo salen en los campos donde usas emojis (en WhatsApp sí, en Mail no).
   Con «Buscar emoji», arriba del panel, se buscan por nombre («pizza», «bandera españa», «beer») y con la IA
   («cumple» → 🎂 🥳, «finde» → 🍻). Al escribir un país sale su bandera y, en inglés, los emojis por su
@@ -37,7 +37,8 @@ Después: Ajustes › General › Teclado › Teclados › Añadir teclado › T
 
 `modelo/` contiene el entrenamiento (PyTorch, GPU NVIDIA). En Windows: doble clic en `modelo/entrenar.bat`.
 Al terminar, copiar `modelo/salida/modelo_es.bin` y `modelo/salida/vocab_es.tsv` a `Keyboard/Resources/`.
-Para el inglés, lo mismo con `TECLADO_IDIOMA=en` (sale en `modelo/salida_en/`).
+Para el inglés, lo mismo con `TECLADO_IDIOMA=en` (sale en `modelo/salida_en/`); el modelo inglés que va en la
+app (web, subtítulos y tuits con emojis) se entrena con `modelo/entrenar_en_grande.sh`.
 
 `modelo/simular_toques.py` simula escribir rápido con el dedo desviado y mide cuántas letras acierta el
 teclado con y sin zonas dinámicas; `modelo/ajustar_zonas.py` busca con él la mejor fuerza de las zonas.

@@ -173,6 +173,23 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
   ~5 min. Modelo pequeño (256×4), 60 min (4 dic 2026): pérdida 4,50, acierta la 1ª sugerencia el 19 %, 11,6 MB.
   Va en la app (`modelo_en.bin`, `vocab_en.tsv`); copia en `respaldo_en_v1`. «Thank you so» → much 91 %,
   «I dont» → don't ×52, «I think its» → it's ×38 pero «the dog wagged its» se queda.
+  **v2 grande con subtítulos y emojis (5 dic 2026, va en la app, copia en `respaldo_en_v2_grande`)**: como el
+  español v7 pero desde cero, `entrenar_en_grande.sh` (2 h 03 min + 12 min de cierre con lr 2e-4, 384×6, 23 M
+  parámetros, 23,4 MB). Datos: web 199 M tokens + subtítulos en inglés 199 M (`TECLADO_IDIOMA=en
+  bajar_subtitulos.py --max-mb 900`: 22.054 títulos de 2012–2023, 29 M frases; la mitad pasa por
+  `preparar_movil.py`) + tuits en inglés con 210 emojis 29 M (`vocab_en.tsv` de 32.210; el de antes en
+  `vocab_en_sin_emojis.tsv`). Validación `tokens_val_todo.bin` = web + conversación + tuits.
+
+  | modelo | web (`tokens_val.bin`) | conversación (`tokens_val_charla.bin`) |
+  |---|---|---|
+  | v1 pequeño | 4,511 / 25,8 % | 4,276 / 25,3 % |
+  | **v2 grande** | **4,408 / 27,2 %** | **3,730 / 31,2 %** |
+
+  Emojis (`probar_emojis.py --modelo salida_en`): en tuits, donde iba un emoji, el más probable es ese el 25 %
+  (entre 3, el 40 %), como el español. «happy birthday» → 🎂 🥳 🎉, «hahaha» → 😂 🤣, «thank you so much» → 🙏 ❤️,
+  «congratulations» → 🎉 👏 🥳, «game day» → 🏈, «let's grab some beers» → 🍻. En web casi nunca enseña uno.
+  Antes se probó solo reajustar el v1 con los tuits (lr 3e-4 y 1e-4): no aprendía los emojis; hacía falta más
+  modelo y entrenarlo desde cero con todo.
 - **Subtítulos** (para que hable como en un chat y ponga «¿qué tal?»): `bajar_subtitulos.py` lee solo el índice
   del zip de OpenSubtitles 2024 (OPUS, 10 GB) y baja por rangos una versión por título de 2012–2023 (17.785
   títulos, 700 MB, 21,8 M frases). `preparar_subtitulos.py --entrada datos/subtitulos/es_actual.txt` quita
@@ -258,8 +275,8 @@ Se desarrolla **sin Mac**: el código se escribe en Windows y se compila en GitH
 - **Licencias para vender la app**: ver `LICENCIAS.md`. Los tuits (v7 y el inglés con emojis) y los subtítulos (v5–v7) no tienen licencia comercial clara; FineWeb, Unicode y el código sí. Para vender: modelo español reajustado desde el v4 con datos limpios (Common Voice CC0, Tatoeba, OpenAssistant) y créditos en la app.
 
 - Si la corrección de letras de más o de menos estropea demasiadas palabras raras al usarla: subir `editCost` a −7 u −8 (ver tabla arriba).
-- **Emojis en inglés**: palabras clave con CLDR `en.xml` (según el idioma con el que escribes) e IA con emojis en
-  inglés (reentrenar el modelo inglés con tuits en inglés, como el v7).
+- **Emojis en inglés**: palabras clave con CLDR `en.xml` (según el idioma con el que escribes). La IA con emojis en
+  inglés ya está (modelo inglés v2). Falta probar en el iPad el umbral de emojis con el inglés (`emojiThreshold`).
 - Ajustes que Adrián pida al probar: tamaños, sensibilidad del deslizamiento, del trackpad, etc.
 - Opcional: sugerencias en el hueco central del teclado dividido; teclas en minúscula como opción;
   más idiomas.

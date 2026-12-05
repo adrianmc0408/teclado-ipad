@@ -18,9 +18,10 @@ import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
-from comun import DATOS
+from comun import DATOS, IDIOMA
 
-URL = "https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2024/raw/es.zip"
+# en inglés (TECLADO_IDIOMA=en) el zip de en, y la salida en datos_en/subtitulos/en_actual.txt
+URL = f"https://object.pouta.csc.fi/OPUS-OpenSubtitles/v2024/raw/{IDIOMA}.zip"
 
 
 class Remoto(io.RawIOBase):
@@ -88,20 +89,25 @@ def main():
     ap.add_argument("--desde", type=int, default=2012)
     ap.add_argument("--hasta", type=int, default=2023)
     ap.add_argument("--hilos", type=int, default=16)
+    ap.add_argument("--max-mb", type=float, default=0, help="si pasa de esto, uno de cada k títulos")
     args = ap.parse_args()
     print("Leyendo el índice del zip...", flush=True)
     z = zipfile.ZipFile(Remoto(URL))
     mejor = {}
     for i in z.infolist():
-        m = re.match(r"OpenSubtitles/raw/es/(\d{4})/(\d+)/[^/]+\.xml$", i.filename)
+        m = re.match(rf"OpenSubtitles/raw/{IDIOMA}/(\d{{4}})/(\d+)/[^/]+\.xml$", i.filename)
         if m and args.desde <= int(m.group(1)) <= args.hasta:
             k = (m.group(1), m.group(2))
             if k not in mejor or i.compress_size > mejor[k].compress_size:
                 mejor[k] = i
     elegidos = [mejor[k] for k in sorted(mejor)]
     total = sum(i.compress_size for i in elegidos)
+    if args.max_mb and total > args.max_mb * 1e6:
+        paso = total / (args.max_mb * 1e6)
+        elegidos = [e for n, e in enumerate(elegidos) if int(n / paso) != int((n - 1) / paso) or n == 0]
+    total = sum(i.compress_size for i in elegidos)
     print(f"{len(elegidos)} títulos de {args.desde} a {args.hasta}, {total / 1e6:.0f} MB", flush=True)
-    salida = os.path.join(DATOS, "subtitulos", "es_actual.txt")
+    salida = os.path.join(DATOS, "subtitulos", f"{IDIOMA}_actual.txt")
     os.makedirs(os.path.dirname(salida), exist_ok=True)
     hecho = lineas = 0
     with open(salida + ".tmp", "w", encoding="utf-8") as f, ThreadPoolExecutor(args.hilos) as ex:
