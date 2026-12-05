@@ -216,9 +216,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             }
         }
         kb.field = fieldKind
-        // solo por el tipo de campo, no por lo que escribes («www.» en un mensaje no la
-        // quita): si apareciera y desapareciera mientras escribes, el teclado daría saltos
-        let show = !plainField
+        updateBarVisibility()
+    }
+
+    /// La barra se esconde en los campos sin sugerencias (contraseñas, direcciones, campos web
+    /// sin corrección...), salvo con el panel de emojis abierto o buscando uno: «Buscar emoji»
+    /// y sus resultados van en ella. Solo por el tipo de campo, no por lo que escribes («www.»
+    /// en un mensaje no la quita): si apareciera y desapareciera mientras escribes, el teclado
+    /// daría saltos.
+    private func updateBarVisibility() {
+        let emojis = emojiQuery != nil || emojiPanel?.isHidden == false
+        let show = !plainField || emojis
         if show != barVisible {
             barVisible = show
             bar.isHidden = !show
@@ -853,12 +861,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         p.isHidden = false
         kb.isHidden = true
         bar.setSearch(nil, results: [])
+        updateBarVisibility()
     }
 
     private func hideEmojiPanel() {
         guard let p = emojiPanel, !p.isHidden else { return }
         p.isHidden = true
         kb.isHidden = false
+        updateBarVisibility()
         updateShift()
         refreshSuggestions()
     }
@@ -892,6 +902,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         if backToPanel {
             showEmojiPanel()
         } else {
+            updateBarVisibility()
             updateShift()
             refreshSuggestions()
         }
